@@ -155,6 +155,80 @@ def _pick_context(candidates: list[int], ctx_max: int, min_context: int) -> int:
     return min_context
 
 
+def _dedupe(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    result = []
+    for value in values:
+        if value and value not in seen:
+            seen.add(value)
+            result.append(value)
+    return result
+
+
+def refusal_suggestions(
+    meta: dict[str, Any],
+    size_bytes: int,
+    overhead_bytes: int,
+    min_context: int,
+    max_context: int,
+    gpu_budget: int,
+    ram_budget: int,
+    kv_type: str,
+    requested: str,
+) -> list[str]:
+    """Derive actionable options from the same fit calculation."""
+    suggestions: list[str] = []
+
+    cpu = _strategy(
+        "cpu",
+        ram_budget,
+        meta,
+        size_bytes,
+        overhead_bytes,
+        kv_type,
+        min_context,
+        max_context,
+        "no_ram_budget",
+        "insufficient_ram",
+    )
+    if requested in {"gpu", "hybrid"} and cpu["fits"]:
+        suggestions.append("device: cpu")
+
+    if kv_type.lower() != "q4_0":
+        alt_gpu = _strategy(
+            "gpu",
+            gpu_budget,
+            meta,
+            size_bytes,
+            overhead_bytes,
+            "q4_0",
+            min_context,
+            max_context,
+            "no_accelerator",
+            "insufficient_vram",
+        )
+        alt_cpu = _strategy(
+            "cpu",
+            ram_budget,
+            meta,
+            size_bytes,
+            overhead_bytes,
+            "q4_0",
+            min_context,
+            max_context,
+            "no_ram_budget",
+            "insufficient_ram",
+        )
+        if alt_gpu["fits"]:
+            suggestions.append("kv_cache: q4_0")
+        elif alt_cpu["fits"]:
+            suggestions.extend(["kv_cache: q4_0", "device: cpu"])
+
+    if not suggestions:
+        suggestions.append("smaller quantization")
+    return _dedupe(suggestions)
+
+
 def fit_model(
     meta: dict[str, Any],
     size_bytes: int,
@@ -166,8 +240,8 @@ def fit_model(
 
     Returns a dict with: device, context, kv_bytes, vram_need_bytes,
     ram_need_bytes, verdict, reason, reason_code, ctx_min, ctx_max,
-    need_bytes_min, need_bytes_max, budget_bytes and the evaluated
-    ``strategies``.
+    need_bytes_min, need_bytes_max, budget_bytes, suggestions and the
+    evaluated ``strategies``.
     """
     override = override or {}
     memory_model = str(resources.get("memory_model") or "discrete")
@@ -267,6 +341,7 @@ def fit_model(
             "need_bytes_min": strategy["need_bytes_min"],
             "need_bytes_max": strategy["need_bytes_max"],
             "budget_bytes": strategy["budget_bytes"],
+            "suggestions": [],
             "strategies": strategies,
         }
 
@@ -340,5 +415,16 @@ def fit_model(
         "need_bytes_min": _need(meta, size_bytes, fallback_context, kv_type, overhead),
         "need_bytes_max": 0,
         "budget_bytes": 0,
+        "suggestions": refusal_suggestions(
+            meta,
+            size_bytes,
+            overhead,
+            min_context,
+            max_context,
+            gpu_budget,
+            ram_budget,
+            kv_type,
+            requested,
+        ),
         "strategies": strategies,
     }

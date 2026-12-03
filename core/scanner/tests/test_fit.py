@@ -149,6 +149,19 @@ class FitTests(unittest.TestCase):
         self.assertEqual(decision["device"], "hybrid")
         self.assertEqual(decision["reason_code"], "forced_hybrid")
 
+    def test_too_big_suggests_q4_cache_and_cpu(self) -> None:
+        decision = fit_model(META, int(29.25 * GIB), resources(12, 32), DEFAULTS, {})
+        self.assertEqual(decision["verdict"], "too_big")
+        self.assertIn("kv_cache: q4_0", decision["suggestions"])
+        self.assertIn("device: cpu", decision["suggestions"])
+
+    def test_forced_gpu_suggests_cpu(self) -> None:
+        decision = fit_model(
+            META, int(20 * GIB), resources(12, 32), DEFAULTS, {"device": "gpu"}
+        )
+        self.assertEqual(decision["verdict"], "too_big")
+        self.assertIn("device: cpu", decision["suggestions"])
+
 
 if __name__ == "__main__":
     unittest.main()

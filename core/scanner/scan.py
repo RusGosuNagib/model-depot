@@ -31,6 +31,7 @@ from typing import Any
 import yaml
 
 from fit import GIB, fit_model
+from preflight import build_preflight, http_status
 from gguf_meta import GGUFFormatError, parse_gguf
 
 SHARD_RE = re.compile(r"^(?P<stem>.+?)-(?P<index>\d{5})-of-(?P<total>\d{5})\.gguf$", re.I)
@@ -403,6 +404,7 @@ def scan_once(
                 "need_bytes_min": 0,
                 "need_bytes_max": 0,
                 "budget_bytes": 0,
+                "suggestions": ["re-download the model file and verify its checksum"],
                 "strategies": [],
             }
             cmd = ""
@@ -441,6 +443,7 @@ def scan_once(
                 "need_bytes_min": decision["need_bytes_min"],
                 "need_bytes_max": decision["need_bytes_max"],
                 "budget_bytes": decision["budget_bytes"],
+                "suggestions": decision["suggestions"],
                 "kv_bytes": decision["kv_bytes"],
                 "vram_need_bytes": decision["vram_need_bytes"],
                 "ram_need_bytes": decision["ram_need_bytes"],
@@ -559,6 +562,18 @@ class AppState:
         except Exception:
             self._running = {}
         return self._running
+
+    def swap_reachable(self) -> bool:
+        try:
+            headers = {}
+            if self.api_key:
+                headers["Authorization"] = f"Bearer {self.api_key}"
+            request = urllib.request.Request(self.swap_url + "/running", headers=headers)
+            with urllib.request.urlopen(request, timeout=3) as response:
+                response.read(1)
+            return True
+        except Exception:
+            return False
 
     def metrics(self) -> str:
         self.refresh_inventory()
@@ -735,6 +750,20 @@ def make_handler(state: AppState):
             elif path == "/inventory":
                 body = json.dumps(state.inventory, ensure_ascii=False, indent=2).encode()
                 self._send(200, "application/json", body)
+            elif path.startswith("/preflight/"):
+                state.refresh_inventory()
+                model_id = urllib.parse.unquote(path[len("/preflight/"):]).strip("/")
+                model = next(
+                    (
+                        item
+                        for item in state.inventory.get("models") or []
+                        if item.get("id") == model_id
+                    ),
+                    None,
+                )
+                result = build_preflight(model, model_id, state.swap_reachable())
+                body = json.dumps(result, ensure_ascii=False).encode()
+                self._send(http_status(result["code"]), "application/json", body)
             elif path == "/":
                 self._send(200, "text/html; charset=utf-8", state.html().encode())
             else:

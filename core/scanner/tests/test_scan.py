@@ -66,6 +66,7 @@ class ScanTests(unittest.TestCase):
             self.assertEqual(model["reason_code"], "fits_vram")
             self.assertGreaterEqual(model["ctx_max"], model["ctx_min"])
             self.assertEqual(len(model["strategies"]), 3)
+            self.assertIn("suggestions", model)
             self.assertIn("(", model["description"])
 
             rendered = (config / "llama-swap.yaml").read_text(encoding="utf-8")

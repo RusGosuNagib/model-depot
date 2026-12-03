@@ -11,13 +11,17 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("start", "stop", "status", "refresh", "doctor", "verify", "install-shortcuts", "open-ui", "logs")]
+    [ValidateSet("start", "stop", "status", "refresh", "doctor", "verify", "preflight", "install-shortcuts", "open-ui", "logs")]
     [string]$Command = "status",
+
+    [Parameter(Position = 1)]
+    [string]$Model = "",
 
     [switch]$WithMonitoring,
     [switch]$WithoutMonitoring,
     [int]$Swaps = 3,
-    [switch]$Quick
+    [switch]$Quick,
+    [switch]$Json
 )
 
 $ErrorActionPreference = "Stop"
@@ -420,6 +424,41 @@ function Test-Doctor {
     Write-Host "doctor: no fatal issues" -ForegroundColor Green
 }
 
+function Get-PreflightResult {
+    param([string]$Id)
+    $path = "/preflight/" + [uri]::EscapeDataString($Id)
+    try {
+        return Invoke-Api -Method GET -Path $path -TimeoutSec 30
+    } catch {
+        $body = $_.ErrorDetails.Message
+        if ($body) {
+            try { return ($body | ConvertFrom-Json) } catch { }
+        }
+        throw
+    }
+}
+
+function Show-Preflight {
+    param([string]$Id, [switch]$AsJson)
+    if (-not $Id) { Stop-WithError "usage: server.ps1 preflight <model-id> [-Json]" }
+    try {
+        $result = Get-PreflightResult $Id
+    } catch {
+        Stop-WithError "preflight failed: $_"
+    }
+    if ($AsJson) {
+        $result | ConvertTo-Json -Depth 8
+    } elseif ($result.ok) {
+        Write-Host ("  [ok] {0}: {1}" -f $result.model, $result.message) -ForegroundColor Green
+    } else {
+        Write-Host ("  [FAIL] {0}: {1} - {2}" -f $result.model, $result.code, $result.message) -ForegroundColor Red
+        foreach ($tip in @($result.suggestions)) {
+            if ($tip) { Write-Host "         try: $tip" }
+        }
+    }
+    if (-not $result.ok) { exit 2 }
+}
+
 function Test-Verify {
     Write-Step "verify"
     try {
@@ -430,9 +469,29 @@ function Test-Verify {
 
     $ids = @($models.data | ForEach-Object { $_.id })
     if ($ids.Count -eq 0) { Stop-WithError "no models are listed" }
-    Write-Step "models: $($ids.Count)"
 
     $failed = 0
+    Write-Step "preflight"
+    $runnable = @()
+    foreach ($id in $ids) {
+        try {
+            $preflight = Get-PreflightResult $id
+        } catch {
+            Write-Host ("  [WARN] {0}: preflight unavailable: {1}" -f $id, $_) -ForegroundColor Yellow
+            $runnable += $id
+            continue
+        }
+        if (-not $preflight.ok) {
+            Write-Host ("  [FAIL] {0}: {1} - {2}" -f $id, $preflight.code, $preflight.message) -ForegroundColor Red
+            $failed++
+            continue
+        }
+        $runnable += $id
+    }
+    if ($runnable.Count -eq 0) { Stop-WithError "preflight rejected every model" }
+    $ids = $runnable
+    Write-Step "models: $($ids.Count)"
+
     foreach ($id in $ids) {
         $body = @{
             model      = $id
@@ -530,6 +589,7 @@ try {
         "refresh" { Update-ResourcesAndScan }
         "doctor" { Test-Doctor }
         "verify" { Test-Verify }
+        "preflight" { Show-Preflight -Id $Model -AsJson:$Json }
         "install-shortcuts" { Install-Shortcuts }
         "open-ui" { Open-Ui }
         "logs" { Show-Logs }
