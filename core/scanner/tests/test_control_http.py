@@ -170,6 +170,42 @@ class ControlHttpTests(unittest.TestCase):
         self.assertEqual(json.loads(body)["code"], "auth_missing")
         self.assertEqual(probe.calls, 0)
 
+    def test_state_endpoint_reports_lifecycle(self) -> None:
+        self.state.running_snapshot = lambda: (True, {"ready-model": "ready"})
+        server = self.start_server()
+
+        status, _, body = self.get(server, "/state")
+        payload = json.loads(body)
+
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["engine_reachable"])
+        self.assertEqual(payload["hot_window_seconds"], 300)
+        states = {model["id"]: model for model in payload["models"]}
+        self.assertEqual(states["ready-model"]["state"], "hot")
+        self.assertEqual(states["big-model"]["state"], "unavailable")
+        self.assertEqual(states["big-model"]["last_error"], "too_big")
+
+    def test_inventory_and_metrics_include_state(self) -> None:
+        self.state.running_snapshot = lambda: (True, {"ready-model": "ready"})
+        server = self.start_server()
+
+        status, _, body = self.get(server, "/inventory")
+        payload = json.loads(body)
+        states = {model["id"]: model["state"] for model in payload["models"]}
+        self.assertEqual(status, 200)
+        self.assertEqual(states["ready-model"], "hot")
+        self.assertEqual(states["big-model"], "unavailable")
+
+        metrics = self.state.metrics()
+        self.assertIn('llm_model_state{model="ready-model",state="hot"} 1', metrics)
+        self.assertIn(
+            'llm_model_state{model="big-model",state="unavailable"} 1', metrics
+        )
+        self.assertIn(
+            'llm_model_last_activity_timestamp_seconds{model="ready-model"} 0',
+            metrics,
+        )
+
     def test_unknown_path_is_404(self) -> None:
         server = self.start_server()
 

@@ -110,6 +110,7 @@ The control service on `:9095` separates liveness from readiness:
 | `/healthz`, `/v2/health/live` | liveness: the process answers |
 | `/readyz`, `/v2/health/ready` | readiness: config rendered, first scan done, `API_KEY` set, llama-swap reachable |
 | `/v2/models/<id>/ready` | 200 for a runnable model while the engine is up, 404 for an unknown ID, 503 when it does not fit or the engine is down |
+| `/state` | observed lifecycle state per model: `cold`, `loading`, `hot`, `warm`, `unloading`, `failed` or `unavailable` |
 
 `/healthz` always returns 200 while the process is alive. `/readyz` returns 200
 with `{"ok": true}` or 503 with a stable `code` — `config_missing`,
@@ -123,6 +124,13 @@ plain-text liveness alias.
 Check `/readyz` before sending `/v1` traffic from an agent or probe. It is
 advisory: llama-swap serves `/v1` on its own and is not gated by the control
 service.
+
+`/state` refines loaded/unloaded into a lifecycle: `loading` while llama-swap
+starts a model, `hot` after a request or while it is newly ready, `warm` after
+`hot_window_seconds` of idleness, `unloading` during a stop, `cold` when TTL has
+unloaded it, `failed` after a failed load, and `unavailable` when the engine is
+down or the model does not fit. The same state is in `/inventory`, the control
+dashboard, `llm_model_state`, and the Grafana state timeline.
 
 ## Adding a model
 

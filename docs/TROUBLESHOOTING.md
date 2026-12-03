@@ -92,6 +92,24 @@ can serve a request.
 verdict is `too_big` or `error`; read `reason_code` in `config/inventory.json`
 and run `preflight <id>` for suggestions.
 
+## A model shows `failed` or `unavailable`
+
+`GET /state` explains the state and carries `state_since` and `last_error`:
+
+- `failed` — the last load or request failed. `last_error` is the engine error;
+  fix it, then a successful load or request clears the state.
+- `unavailable` with `last_error: engine_unavailable` — llama-swap is down;
+  check `docker compose ps` and `docker compose logs llama-swap`.
+- `unavailable` with a fit `reason_code` — the model is `too_big` or `error`;
+  read `config/inventory.json` or run `preflight <id>`.
+- `cold` is normal after TTL: the next request loads the model, so it should
+  pass through `loading` to `hot` within a few seconds.
+- `hot` means used recently or newly ready; `warm` means ready but idle past
+  `hot_window_seconds`.
+
+State is persisted in `config/data/state.json`. Delete it only when you want to
+discard the retained `last_error` history.
+
 ## Captures fill disk or contain sensitive prompts
 
 Captures are off by default. If they were enabled for debugging, set

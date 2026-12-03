@@ -11,6 +11,7 @@ No model list is ever hand-written. The filesystem is the source of truth.
 from __future__ import annotations
 
 import argparse
+import copy
 import html
 import json
 import os
@@ -37,6 +38,7 @@ from health import (
     model_readiness_status,
     readiness_status,
 )
+from lifecycle import DEFAULT_HOT_WINDOW_SECONDS, READY_STATES, LifecycleTracker
 from logutil import clean_request_id, log_event
 from preflight import build_preflight, http_status
 from gguf_meta import GGUFFormatError, parse_gguf
@@ -179,6 +181,7 @@ def load_defaults(path: Path) -> dict[str, Any]:
     data.setdefault("ram_reserve_bytes", 2 * GIB)
     data.setdefault("gpu_overhead_bytes", 512 * 1024 * 1024)
     data.setdefault("scan_interval_seconds", 60)
+    data.setdefault("hot_window_seconds", DEFAULT_HOT_WINDOW_SECONDS)
     data.setdefault("threads", "auto")
     data.setdefault("extra_flags", [])
     return data
@@ -610,6 +613,47 @@ class ActivityMetrics:
         self.ttl_seconds = ttl_seconds
         self._at = 0.0
         self._rows: list[tuple[Any, ...]] = []
+        self._latest: dict[str, dict[str, Any]] = {}
+
+    def latest(self) -> dict[str, dict[str, Any]]:
+        """Latest Activity row per model.
+
+        This is intentionally uncached: the lifecycle loop needs a request to
+        become visible as ``hot`` within five seconds.
+        """
+        latest: dict[str, dict[str, Any]] = {}
+        if not os.path.exists(self.db_path):
+            self._latest = latest
+            return latest
+        try:
+            uri = f"file:{self.db_path}?mode=ro"
+            con = sqlite3.connect(uri, uri=True, timeout=3)
+            try:
+                rows = con.execute(
+                    """
+                    SELECT a.model_id, a.id, a.ts_created, a.resp_status_code, a.error_msg
+                    FROM activity a
+                    JOIN (
+                        SELECT model_id, MAX(id) AS id
+                        FROM activity
+                        GROUP BY model_id
+                    ) latest ON latest.id = a.id
+                    """
+                )
+                for model_id, row_id, ts_created, status, error in rows:
+                    latest[str(model_id)] = {
+                        "id": int(row_id),
+                        "ts_created": float(ts_created),
+                        "status": int(status),
+                        "error": str(error or ""),
+                    }
+            finally:
+                con.close()
+        except Exception as exc:  # noqa: BLE001 - metrics must never crash
+            log_event("warning", "control", "activity_read_failed", error=str(exc))
+            latest = {}
+        self._latest = latest
+        return latest
 
     def rows(self) -> list[tuple[Any, ...]]:
         now = time.time()
@@ -621,7 +665,8 @@ class ActivityMetrics:
             return self._rows
         try:
             uri = f"file:{self.db_path}?mode=ro"
-            with sqlite3.connect(uri, uri=True, timeout=3) as con:
+            con = sqlite3.connect(uri, uri=True, timeout=3)
+            try:
                 self._rows = list(
                     con.execute(
                         """
@@ -638,6 +683,8 @@ class ActivityMetrics:
                         """
                     )
                 )
+            finally:
+                con.close()
         except Exception as exc:  # noqa: BLE001 - metrics must never crash
             log_event("warning", "control", "activity_read_failed", error=str(exc))
             self._rows = []
@@ -645,25 +692,39 @@ class ActivityMetrics:
 
 
 class AppState:
-    def __init__(self, config_dir: Path, activity_db: str, swap_url: str, api_key: str | None):
+    def __init__(
+        self,
+        config_dir: Path,
+        activity_db: str,
+        swap_url: str,
+        api_key: str | None,
+        hot_window_seconds: int = DEFAULT_HOT_WINDOW_SECONDS,
+        state_path: str | Path | None = None,
+    ):
         self.config_dir = config_dir
         self.inventory: dict[str, Any] = {}
         self.activity = ActivityMetrics(activity_db)
         self.swap_url = swap_url.rstrip("/")
         self.api_key = api_key
         self.readiness = Readiness(config_dir, self.swap_url, api_key)
+        self.lifecycle = LifecycleTracker(
+            state_path if state_path is not None else config_dir / "data" / "state.json",
+            hot_window_seconds,
+        )
         self._running_at = 0.0
+        self._running_ok = False
         self._running: dict[str, str] = {}
 
     def refresh_inventory(self) -> None:
         self.inventory = load_yaml(self.config_dir / "inventory.json", {})
 
-    def running(self) -> dict[str, str]:
+    def running_snapshot(self) -> tuple[bool, dict[str, str]]:
         now = time.time()
         if now - self._running_at < 5:
-            return self._running
+            return self._running_ok, self._running
         self._running_at = now
         self._running = {}
+        self._running_ok = False
         try:
             headers = {}
             if self.api_key:
@@ -675,9 +736,59 @@ class AppState:
                 model = item.get("model")
                 if model:
                     self._running[model] = str(item.get("state") or "")
+            self._running_ok = True
         except Exception:
             self._running = {}
-        return self._running
+            self._running_ok = False
+        return self._running_ok, self._running
+
+    def running(self) -> dict[str, str]:
+        return self.running_snapshot()[1]
+
+    def refresh_lifecycle(self) -> dict[str, dict[str, Any]]:
+        self.refresh_inventory()
+        # A missing/invalid inventory means the first scan has not written it
+        # yet. Keep the persisted states instead of erasing every failed reason.
+        if not isinstance(self.inventory, dict) or "models" not in self.inventory:
+            return self.lifecycle.snapshot()
+        engine_ok, running = self.running_snapshot()
+        return self.lifecycle.refresh(
+            list(self.inventory.get("models") or []),
+            running,
+            engine_ok,
+            self.activity.latest(),
+        )
+
+    def inventory_payload(self) -> dict[str, Any]:
+        states = self.refresh_lifecycle()
+        data = copy.deepcopy(self.inventory)
+        for model in data.get("models") or []:
+            record = states.get(str(model.get("id"))) or {}
+            for key in (
+                "state",
+                "state_since",
+                "last_error",
+                "last_activity",
+            ):
+                if key in record:
+                    model[key] = record[key]
+        return data
+
+    def state_payload(self) -> dict[str, Any]:
+        states = self.refresh_lifecycle()
+        engine_ok, _ = self.running_snapshot()
+        models = []
+        for model in self.inventory.get("models") or []:
+            model_id = str(model.get("id"))
+            record = copy.deepcopy(states.get(model_id) or {})
+            record["id"] = model_id
+            models.append(record)
+        return {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "engine_reachable": engine_ok,
+            "hot_window_seconds": self.lifecycle.hot_window_seconds,
+            "models": models,
+        }
 
     def swap_reachable(self) -> bool:
         try:
@@ -692,7 +803,7 @@ class AppState:
             return False
 
     def metrics(self) -> str:
-        self.refresh_inventory()
+        states = self.refresh_lifecycle()
         lines: list[str] = []
 
         def add(name: str, kind: str, help_text: str) -> None:
@@ -700,7 +811,6 @@ class AppState:
             lines.append(f"# TYPE {name} {kind}")
 
         models = self.inventory.get("models") or []
-        running = self.running()
 
         add("llm_models_total", "gauge", "Models discovered on disk")
         lines.append(f"llm_models_total {len(models)}")
@@ -734,9 +844,34 @@ class AppState:
 
         add("llm_model_loaded", "gauge", "Whether the model process is ready")
         for model in models:
-            loaded = 1 if running.get(model.get("id")) == "ready" else 0
+            state = str((states.get(str(model.get("id"))) or {}).get("state") or "")
+            loaded = 1 if state in READY_STATES else 0
             lines.append(
                 f'llm_model_loaded{{model="{_escape_label(model.get("id"))}"}} {loaded}'
+            )
+
+        add("llm_model_state", "gauge", "Observed lifecycle state of each model")
+        for model in models:
+            model_id = str(model.get("id"))
+            state = str((states.get(model_id) or {}).get("state") or "cold")
+            lines.append(
+                f'llm_model_state{{model="{_escape_label(model_id)}",'
+                f'state="{_escape_label(state)}"}} 1'
+            )
+
+        add(
+            "llm_model_last_activity_timestamp_seconds",
+            "gauge",
+            "Unix timestamp of the latest Activity row per model, 0 when none",
+        )
+        for model in models:
+            model_id = str(model.get("id"))
+            activity_unix = float(
+                (states.get(model_id) or {}).get("last_activity_unix") or 0
+            )
+            lines.append(
+                f'llm_model_last_activity_timestamp_seconds{{model="{_escape_label(model_id)}"}} '
+                f"{activity_unix:.0f}"
             )
 
         lines.append("# HELP llm_disk_free_bytes Free space on the models volume")
@@ -794,26 +929,28 @@ class AppState:
         return targets
 
     def html(self) -> str:
-        self.refresh_inventory()
+        states = self.refresh_lifecycle()
         models = self.inventory.get("models") or []
         resources = self.inventory.get("resources") or {}
         accelerator = resources.get("accelerator") or {}
-        running = self.running()
 
         rows = []
         for model in models:
-            loaded = running.get(model.get("id")) == "ready"
+            model_id = str(model.get("id"))
+            record = states.get(model_id) or {}
             context = str(model.get("context"))
             if model.get("ctx_max"):
                 context = f"{context} ({model.get('ctx_min')}-{model.get('ctx_max')})"
             rows.append(
                 "<tr>"
-                f"<td>{html.escape(str(model.get('id')))}</td>"
+                f"<td>{html.escape(model_id)}</td>"
                 f"<td>{int(model.get('size_bytes') or 0) / GIB:.1f} GiB</td>"
                 f"<td>{html.escape(str(model.get('quant') or '?'))}</td>"
                 f"<td>{html.escape(str(model.get('device')))}</td>"
                 f"<td>{html.escape(context)}</td>"
-                f"<td>{'yes' if loaded else 'no'}</td>"
+                f"<td>{html.escape(str(record.get('state') or 'cold'))}</td>"
+                f"<td>{html.escape(str(record.get('state_since') or ''))}</td>"
+                f"<td>{html.escape(str(record.get('last_error') or ''))}</td>"
                 f"<td>{html.escape(str(model.get('verdict')))}</td>"
                 "</tr>"
             )
@@ -836,10 +973,11 @@ class AppState:
   <a href="/v1/models">/v1/models</a> ·
   <a href="/ui">llama-swap UI</a> ·
   <a href="/inventory">inventory JSON</a> ·
+  <a href="/state">state JSON</a> ·
   <a href="/metrics">metrics</a>
 </p>
 <table>
-  <thead><tr><th>Model</th><th>Size</th><th>Quant</th><th>Device</th><th>Context</th><th>Loaded</th><th>Verdict</th></tr></thead>
+  <thead><tr><th>Model</th><th>Size</th><th>Quant</th><th>Device</th><th>Context</th><th>State</th><th>Since</th><th>Last error</th><th>Verdict</th></tr></thead>
   <tbody>{''.join(rows)}</tbody>
 </table>
 </html>"""
@@ -897,8 +1035,10 @@ def make_handler(state: AppState):
                 body = json.dumps(state.prom_targets()).encode()
                 self._send(200, "application/json", body)
             elif path == "/inventory":
-                state.refresh_inventory()
-                body = json.dumps(state.inventory, ensure_ascii=False, indent=2).encode()
+                body = json.dumps(state.inventory_payload(), ensure_ascii=False, indent=2).encode()
+                self._send(200, "application/json", body)
+            elif path == "/state":
+                body = json.dumps(state.state_payload(), ensure_ascii=False, indent=2).encode()
                 self._send(200, "application/json", body)
             elif path.startswith("/preflight/"):
                 state.refresh_inventory()
@@ -1003,6 +1143,11 @@ def main() -> int:
         cache_path = Path("/data/scan_cache.json")
     else:
         cache_path = config_dir / "scan_cache.json"
+    state_path = (
+        Path("/data/state.json")
+        if _writable_dir(Path("/data"))
+        else config_dir / "data" / "state.json"
+    )
 
     log_event(
         "info",
@@ -1066,12 +1211,42 @@ def main() -> int:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
-    state = AppState(config_dir, args.activity_db, args.swap_url, api_key)
+    try:
+        hot_window_seconds = int(
+            defaults.get("hot_window_seconds", DEFAULT_HOT_WINDOW_SECONDS)
+        )
+    except (TypeError, ValueError):
+        hot_window_seconds = DEFAULT_HOT_WINDOW_SECONDS
+
+    state = AppState(
+        config_dir,
+        args.activity_db,
+        args.swap_url,
+        api_key,
+        hot_window_seconds=hot_window_seconds,
+        state_path=state_path,
+    )
+
+    def refresh_state_safely() -> None:
+        try:
+            state.refresh_lifecycle()
+        except Exception as exc:  # noqa: BLE001 - state must not stop the loop
+            log_event("error", "control", "state_failed", error=str(exc))
+
     if args.serve:
         # Render the config before the HTTP server answers, so a liveness probe
         # implies the first scan finished. The loop then starts after one period.
         scan_safely()
+        refresh_state_safely()
         threading.Thread(target=serve, args=(state, args.port), daemon=True).start()
+
+        def state_loop() -> None:
+            # A 5s cadence keeps `hot` visible within the acceptance window,
+            # independently of the 60s scanner and the 5s Prometheus scrape.
+            while not stopping.wait(5):
+                refresh_state_safely()
+
+        threading.Thread(target=state_loop, daemon=True).start()
         stopping.wait(interval)
 
     while not stopping.is_set():

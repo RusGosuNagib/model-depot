@@ -57,12 +57,72 @@ Prometheus скрейпит эти таргеты напрямую. В спис�
 длительность и средний decode tok/s. В строках Activity нет текста промптов или
 ответов; он бывает только в опциональной базе capture, описанной ниже.
 
+## Жизненный цикл модели
+
+Control выводит одно наблюдаемое состояние на модель из `/running` llama-swap,
+последней строки Activity и `hot_window_seconds` (по умолчанию 300 в
+`config/defaults.yaml`). Трекер обновляется каждые пять секунд; таймеров на
+модель нет, поэтому поздний таймаут не может перезаписать следующий deployment.
+
+| Состояние | Значение |
+| --- | --- |
+| `cold` | настроена, но не загружена |
+| `loading` | llama-swap запускает модель |
+| `hot` | готова и использовалась в пределах `hot_window_seconds`, либо только что стала готова |
+| `warm` | готова, простой дольше hot-окна, но внутри TTL |
+| `unloading` | llama-swap останавливает модель |
+| `failed` | последняя загрузка/запрос упали; причина в `last_error` |
+| `unavailable` | движок недоступен или вердикт модели `too_big`/`error` |
+
+`GET /state` отдаёт текущие состояния, `state_since` и `last_error`:
+
+```json
+{
+  "generated_at": "2026-12-03T12:00:00+00:00",
+  "engine_reachable": true,
+  "hot_window_seconds": 300,
+  "models": [
+    {
+      "id": "qwen3-14b",
+      "state": "hot",
+      "state_since": "2026-12-03T11:58:10Z",
+      "last_error": "",
+      "ready_since": "2026-12-03T11:57:12Z",
+      "last_activity": "2026-12-03T11:58:10Z",
+      "last_activity_unix": 1790001490,
+      "last_activity_id": 42
+    }
+  ]
+}
+```
+
+`/inventory` несёт те же поля `state`, `state_since`, `last_error` и
+`last_activity`. Control-дашборд показывает состояние, время перехода и
+последнюю ошибку. Состояние также сохраняется в `config/data/state.json`,
+поэтому причина `failed` переживает рестарт, пока её не сбросит следующая
+успешная загрузка или запрос.
+
+Задание Prometheus `control` теперь скрейпится каждые пять секунд, поэтому
+запрос становится `hot` в пределах окна приёмки:
+
+- `llm_model_state{model,state} 1`
+- `llm_model_last_activity_timestamp_seconds{model}`
+- существующий `llm_model_loaded` равен 1 для `hot` и `warm`.
+
+В обзорном дашборде Grafana есть панель **Model state timeline**.
+
+Динамическое состояние не пишется в сгенерированный конфиг llama-swap:
+`/v1/models` отдаёт llama-swap и показывает только свой loaded/unloaded.
+Перезапись конфига при каждом изменении состояния заставляла бы llama-swap
+перезагружаться и могла бы помешать работающей модели, поэтому агенты читают
+`/state` или метрики control.
+
 ## Дашборды
 
 `core/monitoring/grafana/dashboards/overview.json` провижинится автоматически.
 Он покрывает загруженные и доступные модели, память GPU, загрузку и температуру
-GPU, запросы в секунду, decode tok/s, среднюю длительность, инвентарь и логи
-llama-swap.
+GPU, запросы в секунду, decode tok/s, среднюю длительность, инвентарь, переходы
+состояний моделей и логи llama-swap.
 
 Добавляй новые дашборды, просто кладя JSON-файлы в ту же папку; Grafana
 перечитывает их каждые 30 секунд.
@@ -138,7 +198,8 @@ Control-сервис пишет по одному JSON-объекту на ст�
 - `op` — это `startup`, `scan`, `scan.model`, `serve`, `http`,
   `capture_prune` или предупреждение/ошибка вроде `capture_disabled`,
   `scan_failed`, `gguf_unreadable`, `config_read_failed`,
-  `activity_read_failed`.
+  `activity_read_failed`, `state_read_failed`, `state_write_failed`,
+  `state_failed`.
 - Каждый HTTP-запрос логируется как `op: http` с `path`, `status`,
   `duration_ms` и `request_id`. ID приходит из `X-Request-ID` или
   генерируется; то же значение возвращается в заголовке ответа.

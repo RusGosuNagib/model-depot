@@ -92,6 +92,24 @@ docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
 модели `too_big` или `error`; смотри `reason_code` в `config/inventory.json` и
 запускай `preflight <id>` за подсказками.
 
+## Модель в состоянии `failed` или `unavailable`
+
+`GET /state` объясняет состояние и содержит `state_since` и `last_error`:
+
+- `failed` — последняя загрузка или запрос упали. `last_error` — ошибка
+  движка; исправь её, затем успешная загрузка или запрос сбросят состояние.
+- `unavailable` с `last_error: engine_unavailable` — llama-swap лежит; проверь
+  `docker compose ps` и `docker compose logs llama-swap`.
+- `unavailable` с `reason_code` fit — модель `too_big` или `error`; смотри
+  `config/inventory.json` или запусти `preflight <id>`.
+- `cold` — норма после TTL: следующий запрос загрузит модель, и она пройдёт
+  `loading` → `hot` за несколько секунд.
+- `hot` значит, что модель недавно использовалась или только что стала готова;
+  `warm` — готова, но простаивает дольше `hot_window_seconds`.
+
+Состояние хранится в `config/data/state.json`. Удаляй его, только если хочешь
+сбросить сохранённую историю `last_error`.
+
 ## Capture занимают диск или содержат чувствительные промпты
 
 Capture по умолчанию выключены. Если их включали для отладки, поставь
