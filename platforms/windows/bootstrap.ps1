@@ -28,6 +28,12 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location -LiteralPath $RepoRoot
 
+# The scheduled resume task runs outside a visible console. Keep a transcript
+# so a failed reboot/resume can be diagnosed after the fact.
+try {
+    Start-Transcript -Path (Join-Path $env:TEMP "model-depot-bootstrap.log") -Append | Out-Null
+} catch { }
+
 $ResumeTaskName = "Model-Depot-Bootstrap"
 
 function Write-Step([string]$Message) {
@@ -101,7 +107,7 @@ function Refresh-Path {
     $env:Path = "$machine;$user"
 }
 
-function Wait-Docker([int]$Seconds = 180) {
+function Wait-Docker([int]$Seconds = 300) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
         & docker info *> $null
@@ -114,9 +120,46 @@ function Wait-Docker([int]$Seconds = 180) {
 function Start-DockerDesktop {
     & docker desktop start *> $null
     if ($LASTEXITCODE -eq 0) { return }
+
+    # At logon the scheduled task can race Docker Desktop: the CLI is not
+    # ready yet and com.docker.service is still stopped. Start the service
+    # first (the task is elevated), then the GUI in the user session.
+    $service = Get-Service -Name "com.docker.service" -ErrorAction SilentlyContinue
+    if ($service -and $service.Status -ne "Running") {
+        try { Start-Service -Name "com.docker.service" -ErrorAction SilentlyContinue } catch { }
+    }
     $exe = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
     if (Test-Path -LiteralPath $exe) {
         Start-Process -FilePath $exe | Out-Null
+    }
+}
+
+function Pull-Image([string]$Reference) {
+    & docker image inspect $Reference *> $null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Step "image already present: $Reference"
+        return
+    }
+
+    Write-Step "pulling $Reference (timeout 20 min)"
+    try {
+        $process = Start-Process -FilePath "docker" -ArgumentList @("pull", $Reference) -NoNewWindow -PassThru
+    } catch {
+        Fail "could not start docker pull: $_"
+    }
+    $finished = $process.WaitForExit(1200000)
+    if (-not $finished) {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Write-Step "docker pull timed out after 20 min; checking whether the image is complete"
+    } elseif ($process.ExitCode -ne 0) {
+        Write-Step "docker pull returned $($process.ExitCode); checking whether the image is present"
+    }
+
+    # Docker Desktop has been seen to leave the CLI hung after a large image
+    # finished downloading. Trust the image store, not the pull process.
+    & docker image inspect $Reference *> $null
+    if ($LASTEXITCODE -ne 0) {
+        Fail "docker pull $Reference failed"
     }
 }
 
@@ -228,25 +271,71 @@ function Install-DockerDesktop {
     }
 }
 
-function Set-DockerMemory([int]$Gigabytes) {
-    $settingsPath = Join-Path $env:APPDATA "Docker\settings-store.json"
-    if (-not (Test-Path -LiteralPath $settingsPath)) {
-        Write-Step "cannot find $settingsPath; set memory manually in Docker Desktop"
-        return $false
+function Set-WslConfigMemory([int]$Gigabytes) {
+    $path = Join-Path $env:USERPROFILE ".wslconfig"
+    $lines = @()
+    if (Test-Path -LiteralPath $path) {
+        $lines = @(Get-Content -LiteralPath $path)
     }
+    $output = New-Object System.Collections.Generic.List[string]
+    $inWsl2 = $false
+    $wroteMemory = $false
+    foreach ($line in $lines) {
+        $trim = $line.Trim()
+        if ($trim -match '^\[(.+)\]$') {
+            if ($inWsl2 -and -not $wroteMemory) {
+                $output.Add("memory=${Gigabytes}GB")
+                $wroteMemory = $true
+            }
+            $inWsl2 = $matches[1].Trim() -ieq "wsl2"
+            $output.Add($line)
+            continue
+        }
+        if ($inWsl2 -and $trim -match '^memory\s*=') {
+            if (-not $wroteMemory) {
+                $output.Add("memory=${Gigabytes}GB")
+                $wroteMemory = $true
+            }
+            continue
+        }
+        $output.Add($line)
+    }
+    if ($inWsl2 -and -not $wroteMemory) {
+        $output.Add("memory=${Gigabytes}GB")
+        $wroteMemory = $true
+    }
+    if (-not $wroteMemory) {
+        if ($output.Count -gt 0 -and $output[$output.Count - 1].Trim() -ne "") {
+            $output.Add("")
+        }
+        $output.Add("[wsl2]")
+        $output.Add("memory=${Gigabytes}GB")
+    }
+    Write-Utf8NoBom $path (($output -join "`n") + "`n")
+}
+
+function Set-DockerMemory([int]$Gigabytes) {
+    # Docker Desktop with the WSL2 backend derives RAM from %UserProfile%\
+    # .wslconfig, not from MemoryMiB in settings-store.json.
     try {
-        $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
-        $settings | Add-Member -NotePropertyName MemoryMiB -NotePropertyValue ($Gigabytes * 1024) -Force
-        $json = $settings | ConvertTo-Json -Depth 30
-        Write-Utf8NoBom $settingsPath $json
-        Write-Step "restarting Docker Desktop to apply $Gigabytes GB memory"
-        & docker desktop stop *> $null
+        Set-WslConfigMemory $Gigabytes
+        $wslConfig = Join-Path $env:USERPROFILE ".wslconfig"
+        Write-Step "updated $wslConfig (memory=${Gigabytes}GB); restarting WSL"
+        & wsl --shutdown *> $null
         Start-Sleep -Seconds 5
         Start-DockerDesktop
-        if (-not (Wait-Docker 180)) {
+        if (-not (Wait-Docker 300)) {
             Write-Step "Docker did not restart after the memory change"
             return $false
         }
+        $raw = & docker info --format "{{.MemTotal}}" 2>$null
+        $memGb = 0
+        if ($raw) { $memGb = [math]::Round([int64]$raw / 1GB, 1) }
+        if ($memGb -gt 0 -and $memGb -lt ($Gigabytes * 0.9)) {
+            Write-Step "Docker reports $memGb GB after the change; expected about $Gigabytes GB"
+            return $false
+        }
+        if ($memGb -gt 0) { Write-Step "Docker memory: $memGb GB" }
         return $true
     } catch {
         Write-Step "could not change Docker memory programmatically: $_"
@@ -353,9 +442,17 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     }
 }
 
-if (-not (Wait-Docker 10)) {
-    Start-DockerDesktop
-    if (-not (Wait-Docker 180)) {
+if (-not (Wait-Docker 20)) {
+    $dockerReady = $false
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        Write-Step "starting Docker Desktop (attempt $attempt/3)"
+        Start-DockerDesktop
+        if (Wait-Docker 120) {
+            $dockerReady = $true
+            break
+        }
+    }
+    if (-not $dockerReady) {
         if (-not $Resume) {
             Write-Step "Docker did not start; a reboot or sign-out may be required"
             Register-ResumeTask
@@ -385,12 +482,9 @@ $imageRef = ""
 if ($existing.ContainsKey("LLAMA_SWAP_IMAGE") -and $existing["LLAMA_SWAP_IMAGE"] -match "@sha256:") {
     $imageRef = $existing["LLAMA_SWAP_IMAGE"]
     Write-Step "keeping pinned image $imageRef"
+    Pull-Image $imageRef
 } else {
-    Write-Step "pulling $imageTag"
-    & docker pull $imageTag
-    if ($LASTEXITCODE -ne 0) {
-        Fail "docker pull $imageTag failed"
-    }
+    Pull-Image $imageTag
     $digest = (& docker inspect --format "{{index .RepoDigests 0}}" $imageTag 2>$null | Select-Object -First 1)
     if ($digest) {
         $imageRef = $digest
@@ -427,6 +521,7 @@ $port = if ($existing.ContainsKey("LLAMA_SWAP_PORT")) { $existing["LLAMA_SWAP_PO
 $controlPort = if ($existing.ContainsKey("CONTROL_PORT")) { $existing["CONTROL_PORT"] } else { "9095" }
 $captureBufferMb = if ($existing.ContainsKey("CAPTURE_BUFFER_MB") -and $existing["CAPTURE_BUFFER_MB"]) { $existing["CAPTURE_BUFFER_MB"] } else { "0" }
 $captureRetentionHours = if ($existing.ContainsKey("CAPTURE_RETENTION_HOURS") -and $existing["CAPTURE_RETENTION_HOURS"]) { $existing["CAPTURE_RETENTION_HOURS"] } else { "24" }
+$swapPublicUrl = if ($existing.ContainsKey("LLAMA_SWAP_PUBLIC_URL")) { $existing["LLAMA_SWAP_PUBLIC_URL"] } else { "" }
 $apiKey = if ($existing.ContainsKey("API_KEY") -and $existing["API_KEY"]) { $existing["API_KEY"] } else { New-Secret }
 $grafanaPassword = if ($existing.ContainsKey("GRAFANA_ADMIN_PASSWORD") -and $existing["GRAFANA_ADMIN_PASSWORD"]) { $existing["GRAFANA_ADMIN_PASSWORD"] } else { New-Secret }
 if (-not $PSBoundParameters.ContainsKey("StopScope") -and $existing.ContainsKey("STOP_SCOPE")) {
@@ -452,6 +547,7 @@ $envLines = @(
     "GRAFANA_ADMIN_PASSWORD=$grafanaPassword",
     "CAPTURE_BUFFER_MB=$captureBufferMb",
     "CAPTURE_RETENTION_HOURS=$captureRetentionHours",
+    "LLAMA_SWAP_PUBLIC_URL=$swapPublicUrl",
     "MONITORING=on",
     "PROMETHEUS_PORT=9090",
     "GRAFANA_PORT=3000",

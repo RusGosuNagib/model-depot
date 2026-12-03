@@ -207,7 +207,10 @@ Suggestions выводятся из fit; ничего не загружаетс�
    дополнительных флагов. Поддерживаемые ключи: `name`, `device`
    (`auto|gpu|cpu|hybrid`), `context`, `kv_cache`, `tools`, `embeddings`,
    `rerank`, `ttl`, `gpu_layers`, `threads`, `no_mmap`,
-   `n_cpu_moe`/`cpu_moe`, `flags`.
+   `n_cpu_moe`/`cpu_moe`, `flags`. `no_mmap` включается явно и по умолчанию
+   равен false: текущие сборки llama.cpp отвергают `--no-mmap`; если текущей
+   сборке нужно старое поведение, используй
+   `flags: ["--load-mode", "none"]`.
 4. Запусти `refresh`; проверь ID в `GET /v1/models` и через `preflight`.
 
 ## Критерии приёмки
@@ -224,10 +227,14 @@ Suggestions выводятся из fit; ничего не загружаетс�
 ## Особенности платформ
 
 - **Windows:** Docker Desktop работает в пользовательской сессии, поэтому
-  пользователь должен оставаться залогиненным. Лимит RAM Docker/WSL ограничивает
-  CPU-модели; ставь около 80% RAM хоста. NTFS bind mounts медленные, inotify не
-  работает; опрос каталога сделан намеренно. В `MODELS_DIR` используй прямые
-  слэши.
+  пользователь должен оставаться залогиненным и включить автозапуск Docker
+  Desktop при входе. Лимит RAM Docker/WSL ограничивает CPU-модели; задай
+  `%UserProfile%\.wslconfig` (`[wsl2] memory=...`) около 80% RAM хоста и выполни
+  `wsl --shutdown`. `bootstrap -ConfigureMemory` экспериментальный. NTFS bind
+  mounts медленные, inotify не работает; опрос каталога сделан намеренно.
+  Задача resume после reboot пишет лог в
+  `%TEMP%\model-depot-bootstrap.log`; если Docker не был готов, повтори
+  bootstrap. В `MODELS_DIR` используй прямые слэши.
 - **Linux:** для NVIDIA поставь `nvidia-container-toolkit`. Не запускай стек от
   `root` на общих хостах. `server.sh install-service` добавляет systemd.
 - **macOS:** экспериментально. Docker не умеет Metal, поэтому `llama-swap` и

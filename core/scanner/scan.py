@@ -310,7 +310,10 @@ def build_cmd(
         if threads in (None, "auto"):
             threads = max(1, os.cpu_count() or 4)
         parts += ["-t", str(threads)]
-        if override.get("no_mmap", True):
+        # Current llama.cpp builds removed --no-mmap in favour of --load-mode.
+        # Keep mmap enabled unless an operator explicitly opts in for an older
+        # binary; adding the removed flag makes every CPU model exit at start.
+        if override.get("no_mmap", False):
             parts.append("--no-mmap")
     elif device == "hybrid":
         parts += ["-ngl", str(override.get("gpu_layers", 999))]
@@ -700,11 +703,13 @@ class AppState:
         api_key: str | None,
         hot_window_seconds: int = DEFAULT_HOT_WINDOW_SECONDS,
         state_path: str | Path | None = None,
+        swap_public_url: str | None = None,
     ):
         self.config_dir = config_dir
         self.inventory: dict[str, Any] = {}
         self.activity = ActivityMetrics(activity_db)
         self.swap_url = swap_url.rstrip("/")
+        self.swap_public_url = (swap_public_url or "").rstrip("/") or None
         self.api_key = api_key
         self.readiness = Readiness(config_dir, self.swap_url, api_key)
         self.lifecycle = LifecycleTracker(
@@ -744,6 +749,28 @@ class AppState:
 
     def running(self) -> dict[str, str]:
         return self.running_snapshot()[1]
+
+    def public_swap_base(self, request_host: str | None = None) -> str:
+        """Browser-facing llama-swap origin for links from the control UI.
+
+        The control and llama-swap share a host but use different ports, so the
+        request hostname is kept and the llama-swap port is substituted. An
+        explicit LLAMA_SWAP_PUBLIC_URL wins when the deployment sits behind a
+        proxy or a different hostname.
+        """
+        if self.swap_public_url:
+            return self.swap_public_url
+        parsed = urllib.parse.urlparse(self.swap_url)
+        port = parsed.port or 8080
+        host = "localhost"
+        if request_host:
+            try:
+                hostname = urllib.parse.urlsplit("//" + request_host).hostname
+            except ValueError:
+                hostname = None
+            if hostname:
+                host = f"[{hostname}]" if ":" in hostname else hostname
+        return f"http://{host}:{port}"
 
     def refresh_lifecycle(self) -> dict[str, dict[str, Any]]:
         self.refresh_inventory()
@@ -928,11 +955,12 @@ class AppState:
             )
         return targets
 
-    def html(self) -> str:
+    def html(self, public_base: str | None = None) -> str:
         states = self.refresh_lifecycle()
         models = self.inventory.get("models") or []
         resources = self.inventory.get("resources") or {}
         accelerator = resources.get("accelerator") or {}
+        public_base = html.escape((public_base or self.public_swap_base()).rstrip("/"))
 
         rows = []
         for model in models:
@@ -970,8 +998,8 @@ class AppState:
 <p class="muted">
   {html.escape(str(resources.get('platform') or ''))} ·
   {html.escape(str(accelerator.get('name') or 'no accelerator'))} ·
-  <a href="/v1/models">/v1/models</a> ·
-  <a href="/ui">llama-swap UI</a> ·
+  <a href="{public_base}/v1/models">{public_base}/v1/models</a> ·
+  <a href="{public_base}/ui">{public_base}/ui</a> ·
   <a href="/inventory">inventory JSON</a> ·
   <a href="/state">state JSON</a> ·
   <a href="/metrics">metrics</a>
@@ -1055,7 +1083,11 @@ def make_handler(state: AppState):
                 body = json.dumps(result, ensure_ascii=False).encode()
                 self._send(http_status(result["code"]), "application/json", body)
             elif path == "/":
-                self._send(200, "text/html; charset=utf-8", state.html().encode())
+                self._send(
+                    200,
+                    "text/html; charset=utf-8",
+                    state.html(state.public_swap_base(self.headers.get("Host"))).encode(),
+                )
             else:
                 self._send(404, "text/plain; charset=utf-8", b"not found\n")
 
@@ -1118,6 +1150,11 @@ def main() -> int:
     parser.add_argument("--binary", default=os.environ.get("LLAMA_SERVER_BIN", "llama-server"))
     parser.add_argument("--activity-db", default=os.environ.get("ACTIVITY_DB", DEFAULT_ACTIVITY_DB))
     parser.add_argument("--swap-url", default=os.environ.get("LLAMA_SWAP_URL", "http://llama-swap:8080"))
+    parser.add_argument(
+        "--swap-public-url",
+        default=os.environ.get("LLAMA_SWAP_PUBLIC_URL", ""),
+        help="browser-facing llama-swap origin; derived from the request Host if empty",
+    )
     parser.add_argument("--api-key", default=os.environ.get("API_KEY", ""))
     parser.add_argument("--interval", type=int, default=0)
     parser.add_argument("--port", type=int, default=int(os.environ.get("CONTROL_PORT", "9095")))
@@ -1225,6 +1262,7 @@ def main() -> int:
         api_key,
         hot_window_seconds=hot_window_seconds,
         state_path=state_path,
+        swap_public_url=args.swap_public_url or None,
     )
 
     def refresh_state_safely() -> None:

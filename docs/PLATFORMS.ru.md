@@ -43,6 +43,11 @@ config/data/state.json состояние жизненного цикла и п�
 - Проверяет проброс GPU командой
   `docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi`.
 - Превращает тег образа в digest и записывает его в `.env`.
+- Docker Desktop должен автоматически запускаться при входе; иначе
+  `restart: unless-stopped` не к чему прицепиться.
+- Память WSL2-виртуалки задаётся в `%UserProfile%\.wslconfig`
+  (`[wsl2]` / `memory=...`), а не в `settings-store.json`. Ставь около 80% RAM
+  хоста и выполни `wsl --shutdown`.
 - `STOP_SCOPE` управляет тем, что именно гасит `stop`:
   - `stack` — только этот compose-проект;
   - `docker` — ещё и Docker Desktop (влияет на другие контейнеры);

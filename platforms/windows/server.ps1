@@ -123,7 +123,16 @@ function Invoke-Compose {
 
     if (-not $Arguments) { $Arguments = @() }
     $all = $composeArgs + $Arguments
-    & docker @all
+    # PowerShell 5.1 with ErrorActionPreference=Stop can turn native stderr
+    # progress from `docker compose build` into a terminating NativeCommandError
+    # even when the command succeeds. Judge only by the exit code.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & docker @all
+    } finally {
+        $ErrorActionPreference = $previous
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "docker compose failed with exit code $LASTEXITCODE"
     }
@@ -256,6 +265,26 @@ function Invoke-Api {
     return Invoke-RestMethod @params
 }
 
+function Invoke-ControlApi {
+    param(
+        [string]$Method,
+        [string]$Path,
+        [object]$Body,
+        [int]$TimeoutSec = 30
+    )
+    $params = @{
+        Method      = $Method
+        Uri         = "http://localhost:$ControlPort$Path"
+        TimeoutSec  = $TimeoutSec
+        ErrorAction = "Stop"
+    }
+    if ($null -ne $Body) {
+        $params["ContentType"] = "application/json"
+        $params["Body"] = ($Body | ConvertTo-Json -Depth 10)
+    }
+    return Invoke-RestMethod @params
+}
+
 function Start-Stack {
     Ensure-Docker
     Write-Resources
@@ -268,6 +297,9 @@ function Start-Stack {
     Wait-ForHealth
     Write-Step "started"
     Show-Status
+    # Native docker output can leave a non-zero $LASTEXITCODE in PowerShell 5.1
+    # even after a successful start; the explicit exit keeps scripts honest.
+    exit 0
 }
 
 function Stop-Stack {
@@ -465,7 +497,7 @@ function Get-PreflightResult {
     param([string]$Id)
     $path = "/preflight/" + [uri]::EscapeDataString($Id)
     try {
-        return Invoke-Api -Method GET -Path $path -TimeoutSec 30
+        return Invoke-ControlApi -Method GET -Path $path -TimeoutSec 30
     } catch {
         $body = $_.ErrorDetails.Message
         if ($body) {
@@ -514,8 +546,8 @@ function Test-Verify {
         try {
             $preflight = Get-PreflightResult $id
         } catch {
-            Write-Host ("  [WARN] {0}: preflight unavailable: {1}" -f $id, $_) -ForegroundColor Yellow
-            $runnable += $id
+            Write-Host ("  [FAIL] {0}: preflight unavailable: {1}" -f $id, $_) -ForegroundColor Red
+            $failed++
             continue
         }
         if (-not $preflight.ok) {

@@ -103,6 +103,20 @@ Windows (`platforms/windows/server.ps1`) и Linux
 | `verify` | приёмочные проверки: модели, холодный старт, свопы, память |
 | `install-shortcuts` | ярлыки на рабочем столе (Windows/Linux) |
 
+## Порты
+
+| Порт | Сервис |
+| --- | --- |
+| 8080 | llama-swap: `/v1`, `/v1/models`, `/ui`, `/running` |
+| 9095 | control: health, readiness, state, inventory, metrics, preflight |
+| 3000 | Grafana (профиль monitoring) |
+| 9090 | Prometheus (профиль monitoring) |
+| 3100 | Loki (профиль monitoring) |
+| 9182 | windows_exporter / node_exporter |
+
+Для доступа по LAN предназначены только API и control. У `9095` нет
+авторизации, поэтому никогда не выставляй его в интернет.
+
 ## Health и readiness
 
 Control-сервис на `:9095` разделяет liveness и readiness:

@@ -194,7 +194,9 @@ If it asks for a reboot, reboot and log in: the scheduled task resumes. Then:
 3. Add `overrides.yaml` for tools, CPU execution, a fixed context or extra
    flags. Supported keys: `name`, `device` (`auto|gpu|cpu|hybrid`), `context`,
    `kv_cache`, `tools`, `embeddings`, `rerank`, `ttl`, `gpu_layers`, `threads`,
-   `no_mmap`, `n_cpu_moe`/`cpu_moe`, `flags`.
+   `no_mmap`, `n_cpu_moe`/`cpu_moe`, `flags`. `no_mmap` is opt-in and defaults
+   to false: current llama.cpp builds reject `--no-mmap`; use
+   `flags: ["--load-mode", "none"]` when a current build needs that behaviour.
 4. Run `refresh`; confirm the ID in `GET /v1/models` and with `preflight`.
 
 ## Acceptance criteria
@@ -211,9 +213,13 @@ Run `verify`. It must report:
 ## Platform quirks
 
 - **Windows:** Docker Desktop runs in the user session, so keep the user logged
-  in. The Docker/WSL VM RAM limit caps CPU models; set it to about 80% of host
-  RAM. NTFS bind mounts are slow and inotify does not work; polling is
-  deliberate. Use forward slashes in `MODELS_DIR`.
+  in and enable Docker Desktop auto-start at sign-in. The Docker/WSL VM RAM
+  limit caps CPU models; set `%UserProfile%\.wslconfig` (`[wsl2] memory=...`)
+  to about 80% of host RAM and run `wsl --shutdown`. `bootstrap -ConfigureMemory`
+  is experimental. NTFS bind mounts are slow and inotify does not work; polling
+  is deliberate. The reboot resume task logs to
+  `%TEMP%\model-depot-bootstrap.log`; rerun bootstrap if Docker was not ready.
+  Use forward slashes in `MODELS_DIR`.
 - **Linux:** install `nvidia-container-toolkit` for NVIDIA. Do not run the
   stack as root on shared hosts. `server.sh install-service` adds systemd.
 - **macOS:** experimental. Docker cannot use Metal, so `llama-swap` and

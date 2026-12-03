@@ -9,6 +9,8 @@
 3. Inspect the verdict in `config/inventory.json`. `too_big` and `error` models
    are deliberately excluded from llama-swap.
 4. Check the container logs: `docker compose logs control`.
+5. Incomplete `*.gguf.part` downloads are ignored by the scanner. Verify the
+   download and remove the `.part` file; never rename a partial file to `.gguf`.
 
 ## Model fails to load (OOM)
 
@@ -109,6 +111,61 @@ and run `preflight <id>` for suggestions.
 
 State is persisted in `config/data/state.json`. Delete it only when you want to
 discard the retained `last_error` history.
+
+## Wrong port: API, control or Loki
+
+Most 404s come from mixing the two Model Depot ports:
+
+| Port | What lives there |
+| --- | --- |
+| 8080 | llama-swap: `/v1`, `/v1/models`, `/ui`, `/running` |
+| 9095 | control: `/`, `/healthz`, `/readyz`, `/state`, `/inventory`, `/metrics`, `/preflight/<id>` |
+| 3100 | Loki: `/metrics`, `/ready`; `/` is 404 by design |
+
+`server.ps1 preflight` uses the control port (9095). On an old commit where it
+still used 8080, call `http://localhost:9095/preflight/<id>` directly or update.
+
+## CPU model exits immediately with `--no-mmap`
+
+Symptom: a `device: cpu` model fails in under a second with
+`upstream command exited prematurely`, and a manual run reports
+`error: invalid argument: --no-mmap`.
+
+Current llama.cpp builds removed `--no-mmap`. The scanner no longer adds it by
+default. If an `overrides.yaml` has `no_mmap: true` for a current image, remove
+it or set `false`; if you need the old no-mmap behaviour, use
+`flags: ["--load-mode", "none"]` instead.
+
+## Reboot/resume task finished with exit 1
+
+The bootstrap registers `Model-Depot-Bootstrap` to resume after sign-in. If it
+runs before Docker Desktop is ready, it can exit non-zero:
+
+```powershell
+Get-ScheduledTaskInfo Model-Depot-Bootstrap
+Get-Content (Join-Path $env:TEMP "model-depot-bootstrap.log") -Tail 100
+```
+
+Start Docker Desktop manually, wait until `docker info` works, then rerun the
+bootstrap command. It is idempotent.
+
+## A large `docker pull` hangs after downloading
+
+Docker Desktop can leave the CLI waiting after a multi-GB image is already in
+the local store. The bootstrap has a 20-minute pull timeout and then checks
+`docker image inspect`; if the image is present, it continues. If you are on an
+older commit, pin the digest in `.env`:
+
+```text
+LLAMA_SWAP_IMAGE=ghcr.io/mostlygeek/llama-swap@sha256:...
+```
+
+## Loki `/ready` returns 503
+
+Loki 3.3.2 in the single-binary filesystem configuration can report 503 on
+`/ready` while `/metrics` works and queries return 200. Model Depot does not use
+Loki readiness for model state; do not make it the only healthcheck. A 404 on
+Loki `/` is expected.
 
 ## Captures fill disk or contain sensitive prompts
 

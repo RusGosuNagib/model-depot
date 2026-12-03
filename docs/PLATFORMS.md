@@ -43,6 +43,11 @@ Precedence: `overrides.yaml` > `.env` > `defaults.yaml` > built-in defaults.
 - It verifies GPU passthrough with
   `docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi`.
 - It resolves the image tag to a digest and writes it to `.env`.
+- Docker Desktop must auto-start at sign-in; otherwise `restart: unless-stopped`
+  has no engine to attach to.
+- The WSL2 VM memory comes from `%UserProfile%\.wslconfig`
+  (`[wsl2]` / `memory=...`), not `settings-store.json`. Set it to about 80% of
+  host RAM and run `wsl --shutdown`.
 - `STOP_SCOPE` controls how much `stop` tears down:
   - `stack` — only this compose project;
   - `docker` — also Docker Desktop (affects other containers);

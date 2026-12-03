@@ -206,6 +206,32 @@ class ControlHttpTests(unittest.TestCase):
             metrics,
         )
 
+    def test_dashboard_links_point_to_llama_swap(self) -> None:
+        self.state.running_snapshot = lambda: (True, {})
+        server = self.start_server()
+
+        status, _, body = self.get(server, "/")
+        text = body.decode()
+
+        self.assertEqual(status, 200)
+        self.assertIn("http://127.0.0.1:8080/v1/models", text)
+        self.assertIn("http://127.0.0.1:8080/ui", text)
+        self.assertNotIn('href="/v1/models"', text)
+        self.assertNotIn('href="/ui"', text)
+
+    def test_explicit_public_swap_url_wins(self) -> None:
+        state = scan.AppState(
+            self.root,
+            str(self.root / "metrics.db"),
+            "http://engine:8080",
+            "secret",
+            swap_public_url="https://depot.example/",
+        )
+
+        self.assertEqual(
+            state.public_swap_base("192.168.0.8:9095"), "https://depot.example"
+        )
+
     def test_unknown_path_is_404(self) -> None:
         server = self.start_server()
 
