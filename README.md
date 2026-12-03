@@ -11,13 +11,13 @@ GGUF files automatically, and exposes metrics and a dashboard.
 ```
                  ┌──────────────────────────────────────────┐
   OpenCode ─────▶│  llama-swap :8080                        │
-  any OpenAI     │    ├─ llama-server  (gpu model)           │
-  client         │    └─ llama-server  (cpu model)           │
+  any OpenAI     │    ├─ llama-server  (gpu model)          │
+  client         │    └─ llama-server  (cpu model)          │
                  └──────────────▲───────────────────────────┘
                                 │ config
                  ┌──────────────┴───────────────────────────┐
-                 │  control :9095  scanner + inventory +     │
-                 │  Activity metrics + Prometheus HTTP SD    │
+                 │  control :9095  scanner + inventory +    │
+                 │  Activity metrics + Prometheus HTTP SD   │
                  └──────────────▲───────────────────────────┘
                                 │
                  Prometheus ── Grafana ── Loki ── Alloy
