@@ -207,6 +207,44 @@ refresh() {
   log "refresh complete"
 }
 
+control_ready() {
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "  [WARN] python3 not found; cannot check /readyz"
+    return 3
+  fi
+  python3 - "$CONTROL_PORT" <<'PY'
+import json
+import sys
+import urllib.error
+import urllib.request
+
+port = sys.argv[1]
+try:
+    with urllib.request.urlopen(f"http://localhost:{port}/readyz", timeout=5) as response:
+        status = response.status
+        data = json.load(response)
+except urllib.error.HTTPError as exc:
+    status = exc.code
+    try:
+        data = json.loads(exc.read().decode())
+    except Exception:
+        data = {}
+except Exception as exc:
+    print(f"  [WARN] control unreachable on :{port} ({exc}); run start")
+    sys.exit(3)
+
+if status == 200 and data.get("ok"):
+    print("  [ok] control ready (/readyz)")
+    sys.exit(0)
+
+print(f"  [FAIL] control not ready: {data.get('code', 'unknown')}")
+for name, check in (data.get("checks") or {}).items():
+    if isinstance(check, dict) and not check.get("ok"):
+        print(f"         {name}: {check.get('error') or 'not ok'}")
+sys.exit(1)
+PY
+}
+
 doctor() {
   local fatal=0
   log "doctor"
@@ -246,6 +284,12 @@ doctor() {
     echo "  [WARN] port ${LLAMA_SWAP_PORT} is already in use"
   else
     echo "  [ok] port ${LLAMA_SWAP_PORT} is free"
+  fi
+
+  local ready_rc=0
+  control_ready || ready_rc=$?
+  if [[ "$ready_rc" -eq 1 ]]; then
+    fatal=$((fatal + 1))
   fi
 
   local foreign

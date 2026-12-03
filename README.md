@@ -101,6 +101,29 @@ Windows (`platforms/windows/server.ps1`) and Linux
 | `verify` | acceptance tests: models, cold start, swaps, memory |
 | `install-shortcuts` | desktop shortcuts (Windows/Linux) |
 
+## Health and readiness
+
+The control service on `:9095` separates liveness from readiness:
+
+| Endpoint | Meaning |
+| --- | --- |
+| `/healthz`, `/v2/health/live` | liveness: the process answers |
+| `/readyz`, `/v2/health/ready` | readiness: config rendered, first scan done, `API_KEY` set, llama-swap reachable |
+| `/v2/models/<id>/ready` | 200 for a runnable model while the engine is up, 404 for an unknown ID, 503 when it does not fit or the engine is down |
+
+`/healthz` always returns 200 while the process is alive. `/readyz` returns 200
+with `{"ok": true}` or 503 with a stable `code` — `config_missing`,
+`inventory_missing`, `auth_missing`, `engine_unavailable` — and the failing
+`checks`. The engine probe has a 2-second timeout and the whole result is cached
+for 2 seconds; local file checks are not network-bound.
+Per-model readiness never loads the model: the depot is on-demand, so "runnable
+and engine reachable" is the honest answer. The legacy `/health` stays as a
+plain-text liveness alias.
+
+Check `/readyz` before sending `/v1` traffic from an agent or probe. It is
+advisory: llama-swap serves `/v1` on its own and is not gated by the control
+service.
+
 ## Adding a model
 
 ```text

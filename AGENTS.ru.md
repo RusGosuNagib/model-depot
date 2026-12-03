@@ -72,9 +72,13 @@
 ## Карта репозитория
 
 - `core/scanner/scan.py` — единственная точка входа Python. `--once` сканирует
-  и рендерит; `--serve` дополнительно отдаёт `/health`, `/metrics`,
+  и рендерит; `--serve` сначала сканирует, затем отдаёт `/healthz`, `/readyz`,
+  KServe-алиасы `/v2/health/{live,ready}` и `/v2/models/<id>/ready`, `/metrics`,
   `/inventory`, `/preflight/<id>` и `/`. Контейнер control запускает его с
   `--serve --interval 60`.
+- `core/scanner/health.py` — проверки liveness/readiness с таймаутами 2 с и
+  кешем на 2 с. `core/scanner/logutil.py` — однострочные JSON-логи с
+  редактированием секретов и request ID.
 - `core/scanner/fit.py` — расчёт fit плюс `ctx_min`/`ctx_max`, `need_bytes_*`,
   `budget_bytes`, стабильный `reason_code` и упорядоченные `strategies`
   (`gpu` → `hybrid` → `cpu`).
@@ -98,7 +102,8 @@
 python3 -m unittest discover -s core/scanner/tests -t core/scanner -v
 cd core/scanner && python3 -m unittest tests.test_fit.FitTests.test_fits_gpu -v
 python3 -m py_compile core/scanner/scan.py core/scanner/fit.py \
-  core/scanner/preflight.py core/scanner/gguf_meta.py
+  core/scanner/preflight.py core/scanner/gguf_meta.py \
+  core/scanner/health.py core/scanner/logutil.py
 bash -n platforms/linux/*.sh
 shellcheck platforms/linux/*.sh          # CI ставит shellcheck
 ```
@@ -118,6 +123,12 @@ shellcheck platforms/linux/*.sh          # CI ставит shellcheck
 - llama-swap следит за сгенерированным конфигом; control-сервис никогда не
   проксирует `/v1`. `refresh` сразу запускает один скан (Windows ещё и
   пересобирает control).
+- В режиме `--serve` control пытается выполнить первый скан до старта
+  HTTP-сервера, поэтому `/healthz` не зависит от времени скана. Сам по себе
+  200 liveness не доказывает, что скан удался; `/readyz` отдаёт
+  `config_missing` или `inventory_missing`, пока это не так. Readiness всё
+  равно ждёт llama-swap: `/readyz` отдаёт `engine_unavailable`, пока тот не
+  ответит.
 - Сканер опрашивает каталог раз в 60 секунд, потому что inotify не проходит
   через Docker bind mounts на Windows. Не заменяй опрос файловым watcher'ом.
 - `verify` сначала вызывает `/preflight/<id>`, затем холодные старты, свопы и
@@ -208,6 +219,12 @@ Suggestions выводятся из fit; ничего не загружаетс�
   `too_big`/`error`.
 - **Медленный холодный старт:** смотри раздел про NTFS bind mounts в
   `docs/TROUBLESHOOTING.ru.md`.
+- **`/readyz` отдаёт 503:** смотри `code` и проблемные `checks`
+  (`curl http://HOST:9095/readyz`). `config_missing`/`inventory_missing` —
+  скан ещё не закончился, `auth_missing` — пустой `API_KEY`,
+  `engine_unavailable` — llama-swap лежит. Healthcheck-гейт в compose
+  намеренно использует `/healthz`: `/readyz` проверяет llama-swap, и гейт на
+  нём замкнул бы старт.
 
 ## Нельзя
 

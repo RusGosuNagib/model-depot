@@ -90,3 +90,32 @@ Desktop (Windows/macOS) cAdvisor часто отдаёт неполные дан
 Расход диска зависит от объёма запросов и болтливости логов. `logToStdout` по
 умолчанию включает поток `http`; убери его в сгенерированном конфиге, если
 access-логи слишком шумные.
+
+## Логи control
+
+Control-сервис пишет по одному JSON-объекту на строку в stdout; Docker их
+собирает, Alloy отправляет в Loki. Человекочитаемых строк в control больше нет.
+
+```json
+{"ts":"2026-12-03T12:00:00Z","level":"info","component":"control","op":"scan","models":3,"runnable":2,"duration_ms":42}
+```
+
+- `ts`, `level`, `component` и `op` присутствуют всегда; остальное — контекст:
+  `model`, `request_id`, `code`, `duration_ms`, `verdict`, `reason_code`.
+- `op` — это `scan`, `scan.model`, `serve`, `http` или ошибка вроде
+  `scan_failed`, `gguf_unreadable`, `config_read_failed`,
+  `activity_read_failed`.
+- Каждый HTTP-запрос логируется как `op: http` с `path`, `status`,
+  `duration_ms` и `request_id`. ID приходит из `X-Request-ID` или
+  генерируется; то же значение возвращается в заголовке ответа.
+- `Authorization`, `api_key`, `token` и `password` редактируются. Тела
+  запросов и ответов и промпты не логируются никогда.
+
+```bash
+docker compose logs control | jq -c 'select(.level != "info")'
+docker compose logs control | jq -r 'select(.op == "scan") | "\(.models) models, \(.duration_ms) ms"'
+docker compose logs control | jq -r 'select(.op == "http" and .status >= 500) | .path'
+```
+
+Loki разбирает строку стадией `json`, поэтому Grafana фильтрует по `level`,
+`op` и `model` без регулярных выражений.

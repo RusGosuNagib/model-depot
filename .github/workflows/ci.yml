@@ -21,7 +21,7 @@ jobs:
       - name: Unit tests
         run: python -m unittest discover -s core/scanner/tests -t core/scanner -v
       - name: Compile check
-        run: python -m py_compile core/scanner/scan.py core/scanner/fit.py core/scanner/preflight.py core/scanner/gguf_meta.py
+        run: python -m py_compile core/scanner/scan.py core/scanner/fit.py core/scanner/preflight.py core/scanner/gguf_meta.py core/scanner/health.py core/scanner/logutil.py
 
   lint:
     runs-on: ubuntu-latest

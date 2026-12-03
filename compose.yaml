@@ -30,18 +30,21 @@ services:
       SCAN_CACHE_FILE: /data/scan_cache.json
       CONTROL_PORT: "9095"
     command: ["python", "scan.py", "--serve", "--interval", "60"]
+    # The gate for llama-swap is liveness, not readiness: /readyz probes
+    # llama-swap, so using it here would deadlock the start-up order. Agents and
+    # `doctor` use /readyz.
     healthcheck:
       test:
         [
           "CMD",
           "python",
           "-c",
-          "import os,sys; sys.exit(0 if os.path.getsize('/config/llama-swap.yaml') > 0 else 1)",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9095/healthz', timeout=3).read(1)",
         ]
       interval: 10s
       timeout: 5s
       retries: 12
-      start_period: 10s
+      start_period: 20s
     logging: *default-logging
 
   llama-swap:

@@ -21,7 +21,7 @@ upstream mechanism worth copying instead of inventing.
 | # | Item | Copy from | Takeaway |
 | --- | --- | --- | --- |
 | 1 | [Preflight with machine-readable refusal](#1-preflight-with-machine-readable-refusal) | llama.cpp `--fit`, `--fit-ctx`, `--fit-target`; GPUStack `gguf-parser-go` | Report a context and memory range (`ctx_min`/`ctx_max`, `need_bytes_min`/`need_bytes_max`) instead of one verdict; derive codes and suggestions from an ordered strategy list (`gpu` → `partial` → `cpu` → refused) |
-| 2 | [`/readyz` and structured logs](#2-readyz-and-structured-logs) | KServe V2 protocol; llama-swap `healthCheckTimeout`, `sendLoadingState` | Add `/v2/health/live`, `/v2/health/ready` and per-model ready; expose `starting` with load progress and restart the deadline on progress instead of using a fixed one |
+| 2 | [`/readyz` and structured logs](#2-readyz-and-structured-logs) | KServe V2 protocol; llama-swap `healthCheckTimeout`, `sendLoadingState` | Add `/v2/health/live`, `/v2/health/ready` and per-model ready; the `starting` progress and progress-based deadline move to item 4 |
 | 3 | [Log and capture hygiene](#3-log-and-capture-hygiene) | llama.cpp `--log-prompts-dir` (opt-in), Docker log rotation | Prompts stay off unless an explicit capture flag is set; redact `Authorization`; replace default rotation with size and age caps |
 | 4 | [Explicit lifecycle states](#4-explicit-lifecycle-states-and-a-thermal-roster) | LocalAI `/backend/monitor`; `ollama ps` | Use a state enum and per-component memory breakdown; invalidate a stopped deployment's timers so a late timeout cannot kill its replacement |
 | 5 | [Desired state vs observed state](#5-desired-state-vs-observed-state) | Ollama `keep_alive` and preload; llama-swap `POST /api/models/pause` | `desired: always` is preload plus `keep_alive: -1`; `pause` unloads everything and rejects requests until resumed |
@@ -111,12 +111,15 @@ secrets.
 
 **Design.** The control HTTP server exposes both endpoints. Readiness checks
 have short timeouts and are cached for a few seconds. A request ID is accepted
-from `X-Request-ID` or generated. `doctor` and container healthchecks use
-`/readyz`, not `/healthz`. The same object answers the KServe V2 aliases —
+from `X-Request-ID` or generated. `doctor` and agent probes use `/readyz`, not
+`/healthz`. The compose gate for llama-swap stays on `/healthz`: `/readyz`
+probes llama-swap, so gating its start on readiness would deadlock. The same
+object answers the KServe V2 aliases —
 `/v2/health/live`, `/v2/health/ready` and `/v2/models/<id>/ready` — so existing
 clients and probes work without a custom adapter. A model that is loading
 reports `starting` with progress, and the load deadline restarts on progress so
-a slow but live load is not killed.
+a slow but live load is not killed; that lifecycle reporting lands with item 4,
+not with readiness itself.
 
 **Failure modes.** A startup race can report ready before the first scan; a
 dependency that hangs can stall the check; log volume can grow. Use timeouts,

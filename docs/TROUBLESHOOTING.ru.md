@@ -75,6 +75,23 @@ docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
 сумму. Сканер никогда не загружает тензорные данные, поэтому валидный файл
 должен разбираться быстро.
 
+## `/readyz` отдаёт 503
+
+`/readyz` объясняет причину: `code` — первая упавшая проверка, `checks`
+содержит детали. `/healthz` — только liveness, поэтому 200 там не значит, что
+депо может обслуживать запрос.
+
+| `code` | Что делать |
+| --- | --- |
+| `config_missing` | конфиг ещё не отрендерен: запусти `refresh`, затем смотри `docker compose logs control` |
+| `inventory_missing` | первый скан не закончился или `inventory.json` битый: проверь логи сканера и файлы `.gguf` |
+| `auth_missing` | `API_KEY` пуст; верни его в `.env` и перезапусти. Без ключа не работай |
+| `engine_unavailable` | llama-swap лежит или отвергает ключ: проверь `docker compose ps` и `docker compose logs llama-swap` |
+
+`/v2/models/<id>/ready` отдаёт 503 с `model_not_runnable`, когда вердикт
+модели `too_big` или `error`; смотри `reason_code` в `config/inventory.json` и
+запускай `preflight <id>` за подсказками.
+
 ## Метрики пустые
 
 - Проверь `curl http://HOST:9095/metrics`.

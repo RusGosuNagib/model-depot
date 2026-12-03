@@ -75,6 +75,23 @@ The GGUF header is unreadable or the file is truncated. Re-download it and
 verify the checksum. The scanner never loads tensor data, so a valid file
 should parse quickly.
 
+## `/readyz` returns 503
+
+`/readyz` explains itself: `code` is the first failing check and `checks` holds
+the detail. `/healthz` is liveness only, so a 200 there does not mean the depot
+can serve a request.
+
+| `code` | What to do |
+| --- | --- |
+| `config_missing` | no rendered config yet: run `refresh`, then read `docker compose logs control` |
+| `inventory_missing` | the first scan has not finished or `inventory.json` is invalid: check the scanner logs and the `.gguf` files |
+| `auth_missing` | `API_KEY` is empty; restore it in `.env` and restart. Never run without a key |
+| `engine_unavailable` | llama-swap is down or rejects the key: check `docker compose ps` and `docker compose logs llama-swap` |
+
+`/v2/models/<id>/ready` returns 503 with `model_not_runnable` when the model
+verdict is `too_big` or `error`; read `reason_code` in `config/inventory.json`
+and run `preflight <id>` for suggestions.
+
 ## Metrics are empty
 
 - Check `curl http://HOST:9095/metrics`.

@@ -89,3 +89,32 @@ Desktop (Windows/macOS) cAdvisor often reports partial data; leave
 Disk usage depends on request volume and log verbosity. `logToStdout` includes
 the `http` stream by default; drop it in the generated config if access logs are
 too noisy.
+
+## Control logs
+
+The control service writes one JSON object per line to stdout; Docker collects
+it and Alloy ships it to Loki. There are no human-readable control lines.
+
+```json
+{"ts":"2026-12-03T12:00:00Z","level":"info","component":"control","op":"scan","models":3,"runnable":2,"duration_ms":42}
+```
+
+- `ts`, `level`, `component` and `op` are always present; the rest is context:
+  `model`, `request_id`, `code`, `duration_ms`, `verdict`, `reason_code`.
+- `op` is `scan`, `scan.model`, `serve`, `http`, or a failure such as
+  `scan_failed`, `gguf_unreadable`, `config_read_failed`,
+  `activity_read_failed`.
+- Every HTTP request logs `op: http` with `path`, `status`, `duration_ms` and
+  `request_id`. The request ID comes from `X-Request-ID` or is generated; the
+  same value is returned in the response header.
+- `Authorization`, `api_key`, `token` and `password` are redacted. Request and
+  response bodies and prompts are never logged.
+
+```bash
+docker compose logs control | jq -c 'select(.level != "info")'
+docker compose logs control | jq -r 'select(.op == "scan") | "\(.models) models, \(.duration_ms) ms"'
+docker compose logs control | jq -r 'select(.op == "http" and .status >= 500) | .path'
+```
+
+Loki can parse the line with the `json` stage, so Grafana filters on `level`,
+`op` and `model` without regular expressions.

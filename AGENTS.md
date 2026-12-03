@@ -68,9 +68,13 @@ A guide that is not listed here still keeps its `*.ru.md` sibling in sync.
 ## Repo map
 
 - `core/scanner/scan.py` — the only Python entrypoint. `--once` scans and
-  renders; `--serve` also serves `/health`, `/metrics`, `/inventory`,
-  `/preflight/<id>` and `/`. The control container runs
+  renders; `--serve` scans once, then serves `/healthz`, `/readyz`, the KServe
+  aliases `/v2/health/{live,ready}` and `/v2/models/<id>/ready`, `/metrics`,
+  `/inventory`, `/preflight/<id>` and `/`. The control container runs
   `--serve --interval 60`.
+- `core/scanner/health.py` — liveness/readiness checks with 2s timeouts and a
+  2s cache. `core/scanner/logutil.py` — one-line JSON logs with redaction and
+  request IDs.
 - `core/scanner/fit.py` — memory fit plus `ctx_min`/`ctx_max`,
   `need_bytes_*`, `budget_bytes`, stable `reason_code` and ordered
   `strategies` (`gpu` → `hybrid` → `cpu`).
@@ -94,7 +98,8 @@ tests fail with `ModuleNotFoundError`.
 python3 -m unittest discover -s core/scanner/tests -t core/scanner -v
 cd core/scanner && python3 -m unittest tests.test_fit.FitTests.test_fits_gpu -v
 python3 -m py_compile core/scanner/scan.py core/scanner/fit.py \
-  core/scanner/preflight.py core/scanner/gguf_meta.py
+  core/scanner/preflight.py core/scanner/gguf_meta.py \
+  core/scanner/health.py core/scanner/logutil.py
 bash -n platforms/linux/*.sh
 shellcheck platforms/linux/*.sh          # CI installs shellcheck
 ```
@@ -112,6 +117,11 @@ There is no Python formatter or linter config; do not invent one.
   chosen `context`; `ctx_max: 0` means nothing fits. `reason_code` is stable.
 - llama-swap watches the generated config; the control service never proxies
   `/v1`. `refresh` runs one scan immediately (Windows also rebuilds control).
+- In `--serve` mode the control attempts its first scan before it starts
+  listening, so `/healthz` is not gated by scan time. A liveness 200 alone does
+  not prove that scan succeeded; `/readyz` reports `config_missing` or
+  `inventory_missing` until it did. Readiness still waits for llama-swap:
+  `/readyz` reports `engine_unavailable` until it answers.
 - The scanner polls every 60s because inotify does not cross Docker bind mounts
   on Windows. Do not replace polling with a filesystem watcher.
 - `verify` calls `/preflight/<id>` first, then cold starts, swaps and the unload
@@ -198,6 +208,12 @@ Run `verify`. It must report:
   and whether the verdict is `too_big`/`error`.
 - **Slow cold start:** see the NTFS bind-mount section in
   `docs/TROUBLESHOOTING.md`.
+- **`/readyz` is 503:** read `code` and the failing `checks`
+  (`curl http://HOST:9095/readyz`). `config_missing`/`inventory_missing` mean
+  the scan has not finished, `auth_missing` means `API_KEY` is empty,
+  `engine_unavailable` means llama-swap is down. The compose healthcheck gate
+  uses `/healthz` on purpose: `/readyz` probes llama-swap, so gating llama-swap
+  on it would deadlock start-up.
 
 ## Do not
 

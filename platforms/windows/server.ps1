@@ -328,6 +328,38 @@ function Update-ResourcesAndScan {
     Write-Step "refresh complete"
 }
 
+function Test-ControlReadiness {
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri "http://localhost:$ControlPort/readyz" -TimeoutSec 5 | Out-Null
+        Write-Host "  [ok] control ready (/readyz)" -ForegroundColor Green
+        return 0
+    } catch {
+        $body = $_.ErrorDetails.Message
+        if (-not $body -and $_.Exception.Response) {
+            try {
+                $reader = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+                $body = $reader.ReadToEnd()
+                $reader.Dispose()
+            } catch { }
+        }
+        if ($body) {
+            try {
+                $data = $body | ConvertFrom-Json
+                Write-Host "  [FAIL] control not ready: $($data.code)" -ForegroundColor Red
+                foreach ($name in $data.checks.PSObject.Properties.Name) {
+                    $check = $data.checks.$name
+                    if (-not $check.ok) {
+                        Write-Host "         ${name}: $($check.error)" -ForegroundColor Red
+                    }
+                }
+                return 1
+            } catch { }
+        }
+        Write-Host "  [WARN] control unreachable on :$ControlPort; run start" -ForegroundColor Yellow
+        return 3
+    }
+}
+
 function Test-Doctor {
     $fatal = 0
     Write-Step "doctor"
@@ -392,6 +424,11 @@ function Test-Doctor {
             Write-Host "  [ok] port $LlamaSwapPort is free" -ForegroundColor Green
         }
     } catch { }
+
+    $ready = Test-ControlReadiness
+    if ($ready -eq 1) {
+        $fatal++
+    }
 
     $foreign = @()
     try {
