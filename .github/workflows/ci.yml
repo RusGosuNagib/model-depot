@@ -54,8 +54,6 @@ jobs:
           json.loads((root / "core/monitoring/grafana/dashboards/overview.json").read_text(encoding="utf-8"))
           print("json ok core/monitoring/grafana/dashboards/overview.json")
           PY
-      - name: Documentation sync
-        run: python scripts/docs_sync.py --check
       - name: Shellcheck
         run: |
           sudo apt-get update

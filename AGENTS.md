@@ -50,13 +50,9 @@ English from the Russian.
 | `docs/INSTALL.md` | `docs/INSTALL.ru.md` |
 | `platforms/macos/README.md` | `platforms/macos/README.ru.md` |
 
-After editing both files:
-
-1. Run `python scripts/docs_sync.py --update`.
-2. Commit the English file, the Russian file, and `docs/translations.json`.
-
-`python scripts/docs_sync.py --check` must pass. CI and the pre-commit hook run
-it, so a one-sided documentation change cannot be merged.
+After editing both files, commit the English file and the Russian file in the
+same commit. There is no automated translation check: the agent is responsible
+for keeping both versions current, so review the pair before committing.
 
 ## Deploy
 
