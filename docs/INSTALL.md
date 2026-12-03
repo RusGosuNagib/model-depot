@@ -245,6 +245,26 @@ Manual commands:
 to `docker` or `all` only on a dedicated machine; those modes stop Docker
 Desktop and WSL, which may affect other projects.
 
+To free RAM/CPU for games or another workload, stop everything deliberately:
+
+```powershell
+.\platforms\windows\server.ps1 stop-all -Force
+```
+
+`stop-all` stops the compose stack, Docker Desktop, WSL and `windows_exporter`
+(StartupType becomes `Manual`). It affects other Docker/WSL projects, hence the
+explicit `-Force`. To restore:
+
+```powershell
+docker desktop start
+.\platforms\windows\server.ps1 start
+Start-Service windows_exporter
+Set-Service windows_exporter -StartupType Automatic
+```
+
+`wslservice` keeps `StartupType=Automatic`; after a reboot Windows may start it
+again, but it consumes negligible resources compared with the WSL VM.
+
 ## Monitoring
 
 - `http://<server>:8080/ui` — llama-swap models, logs and playground.

@@ -71,6 +71,23 @@ docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
 
 `doctor` предупреждает, если запущены другие контейнеры, а scope не `stack`.
 
+Чтобы освободить RAM/CPU для игр, используй явную команду Windows:
+
+```powershell
+.\platforms\windows\server.ps1 stop-all -Force
+```
+
+Она останавливает compose-стек, Docker Desktop, WSL и `windows_exporter`
+(`StartupType=Manual`). Это затрагивает другие Docker/WSL-проекты, поэтому
+команда отдельная от `STOP_SCOPE=stack` и требует `-Force`. Вернуть:
+`docker desktop start`, `server.ps1 start`, затем снова запустить
+`windows_exporter`.
+
+После `stop-all` служба `wslservice` остаётся `Automatic`, чтобы Windows могла
+поднять её по требованию или после reboot; сама по себе она почти не ест
+ресурсы. Отключать её (`Set-Service wslservice -StartupType Disabled`, elevated)
+стоит только если WSL не нужен вообще — это сломает и другие WSL-проекты.
+
 ## Сканер пишет `error` для модели
 
 Заголовок GGUF не читается или файл обрезан. Перекачай его и проверь контрольную

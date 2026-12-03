@@ -103,6 +103,10 @@ Windows (`platforms/windows/server.ps1`) и Linux
 | `verify` | приёмочные проверки: модели, холодный старт, свопы, память |
 | `install-shortcuts` | ярлыки на рабочем столе (Windows/Linux) |
 
+На Windows `server.ps1 stop-all -Force` — явное действие «освободить машину»:
+останавливает compose-стек, Docker Desktop, WSL и `windows_exporter`. Оно
+затрагивает другие Docker-проекты; `STOP_SCOPE=stack` и обычный `stop` — нет.
+
 ## Порты
 
 | Порт | Сервис |
