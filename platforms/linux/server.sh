@@ -86,6 +86,24 @@ write_resources() {
     fi
   fi
 
+  # AMD: amdgpu exposes VRAM through sysfs and needs no extra tools.
+  if [[ "$gpu_json" == "null" ]]; then
+    local card total used free name
+    for card in /sys/class/drm/card*/device; do
+      if [[ -r "$card/mem_info_vram_total" ]]; then
+        total="$(cat "$card/mem_info_vram_total" 2>/dev/null || echo 0)"
+        used="$(cat "$card/mem_info_vram_used" 2>/dev/null || echo 0)"
+        if [[ "$total" -gt 0 ]]; then
+          free=$((total - used))
+          name="$(cat "$card/product_name" 2>/dev/null || echo 'AMD GPU')"
+          gpu_json=$(printf '{"vendor":"amd","name":"%s","memory_total_bytes":%s,"memory_free_bytes":%s}' \
+            "$name" "$total" "$free")
+          break
+        fi
+      fi
+    done
+  fi
+
   cat > config/resources.json <<EOF
 {
   "platform": "linux",

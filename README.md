@@ -50,7 +50,7 @@ See [docs/PLATFORMS.md](docs/PLATFORMS.md).
 ```powershell
 git clone <repo>
 cd llm-roundhouse
-.\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models
+.\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models -InstallHostExporter
 ```
 
 `bootstrap.ps1` installs WSL2 and Docker Desktop if they are missing, verifies
@@ -136,5 +136,6 @@ docs/          platform matrix, model guide, troubleshooting
 
 - [docs/PLATFORMS.md](docs/PLATFORMS.md) — platform matrix and host adapters.
 - [docs/ADDING-A-MODEL.md](docs/ADDING-A-MODEL.md) — directory layout, overrides.
+- [docs/MONITORING.md](docs/MONITORING.md) — Prometheus, Grafana, Loki, per-model metrics.
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — OOM, slow loads, tools.
 - [AGENTS.md](AGENTS.md) — runbook for an agent operating the server.

@@ -33,7 +33,7 @@ One OpenAI-compatible endpoint at `http://<host>:8080/v1` where:
 ### Windows 11
 
 ```powershell
-.\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models
+.\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models -InstallHostExporter
 ```
 
 If it asks for a reboot, reboot and log in. The scheduled task resumes
