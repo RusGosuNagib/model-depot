@@ -4,12 +4,12 @@
     {
       "source": "README.md",
       "translation": "README.ru.md",
-      "source_sha256": "0cb1a2edb0e7ee8ad23fdd8e48645f4eb158829c82e1a7e037e8cad76d31a026"
+      "source_sha256": "c8a8f8b1e6f310d410ee42d2716f58703e6aa25beaa26ca50dc1b754a9be3271"
     },
     {
       "source": "AGENTS.md",
       "translation": "AGENTS.ru.md",
-      "source_sha256": "6fce46f34782c664188ad72b9c7dfc742a2a00ce6c2c2c06362cb4e336875c7f"
+      "source_sha256": "876c4bd667a81253551d9c6813fbcc7063782ab63af423023ee27439b1800c1a"
     },
     {
       "source": "docs/PLATFORMS.md",

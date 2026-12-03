@@ -137,9 +137,11 @@ docs/          platform matrix, model guide, troubleshooting
 
 ## Documentation languages
 
-English and Russian documentation are maintained together. CI runs
-`python scripts/docs_sync.py --check`; after translating, run
-`python scripts/docs_sync.py --update`. For a local guard, run
+Documentation is maintained in English and Russian. **An agent changing a guide
+must update both files in the same commit**; English is canonical. After editing
+both, run `python scripts/docs_sync.py --update` and commit the two files plus
+`docs/translations.json`. CI and the optional pre-commit hook run `--check`, so a
+one-sided change cannot be merged. For a local guard, run
 `git config core.hooksPath .githooks` once.
 
 ## Documentation

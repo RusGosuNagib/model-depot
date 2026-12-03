@@ -29,9 +29,32 @@ One OpenAI-compatible endpoint at `http://<host>:8080/v1` where:
 5. **Pin images.** `bootstrap` resolves a digest; keep it.
 6. **One model at a time** is a feature, not a bug. Do not add a second
    simultaneous model unless the operator asks for it.
-7. **Documentation is bilingual.** Update both the English and Russian files,
-   then run `python scripts/docs_sync.py --update`. CI runs `--check` and fails
-   when a translation is stale.
+7. **Documentation is bilingual.** Never change an English guide without
+   changing its Russian pair in the same commit. See the section below.
+
+## Documentation is bilingual
+
+Every documentation change is made in both languages in the same commit.
+English is canonical; translate it into Russian rather than rewriting the
+English from the Russian.
+
+| English | Russian |
+| --- | --- |
+| `README.md` | `README.ru.md` |
+| `AGENTS.md` | `AGENTS.ru.md` |
+| `docs/PLATFORMS.md` | `docs/PLATFORMS.ru.md` |
+| `docs/ADDING-A-MODEL.md` | `docs/ADDING-A-MODEL.ru.md` |
+| `docs/MONITORING.md` | `docs/MONITORING.ru.md` |
+| `docs/TROUBLESHOOTING.md` | `docs/TROUBLESHOOTING.ru.md` |
+| `platforms/macos/README.md` | `platforms/macos/README.ru.md` |
+
+After editing both files:
+
+1. Run `python scripts/docs_sync.py --update`.
+2. Commit the English file, the Russian file, and `docs/translations.json`.
+
+`python scripts/docs_sync.py --check` must pass. CI and the pre-commit hook run
+it, so a one-sided documentation change cannot be merged.
 
 ## Deploy
 
