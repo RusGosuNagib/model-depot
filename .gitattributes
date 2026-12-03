@@ -1,0 +1,11 @@
+* text=auto
+
+# Shell and PowerShell scripts must keep LF: they run inside Linux containers
+# and on Linux hosts. CRLF breaks them with a confusing "\r: command not found".
+*.sh text eol=lf
+*.ps1 text eol=lf
+*.psm1 text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+Dockerfile text eol=lf

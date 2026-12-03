@@ -1,0 +1,486 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+  Bootstrap LLM Roundhouse on Windows 11.
+
+.DESCRIPTION
+  Installs WSL2 and Docker Desktop if missing, verifies GPU passthrough,
+  resolves a pinned llama-swap image, writes .env, starts the stack, and
+  creates desktop shortcuts. Reboots are handled by a scheduled resume task.
+
+  Machine facts are parameters or existing .env values. Nothing is hardcoded
+  to a specific GPU, disk or RAM size.
+#>
+[CmdletBinding()]
+param(
+    [string]$ModelsDir = "",
+    [int]$MemoryGB = 0,
+    [ValidateSet("stack", "docker", "all")]
+    [string]$StopScope = "stack",
+    [switch]$SkipDockerInstall,
+    [switch]$InstallHostExporter,
+    [switch]$ConfigureMemory,
+    [switch]$Verify,
+    [switch]$Resume
+)
+
+$ErrorActionPreference = "Stop"
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+Set-Location -LiteralPath $RepoRoot
+
+$ResumeTaskName = "LLM-Roundhouse-Bootstrap"
+
+function Write-Step([string]$Message) {
+    Write-Host "[bootstrap] $Message"
+}
+
+function Fail([string]$Message) {
+    Write-Host "[bootstrap] ERROR: $Message" -ForegroundColor Red
+    exit 1
+}
+
+function Test-Admin {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Ensure-Admin {
+    if (Test-Admin) { return }
+    Write-Step "requesting administrator privileges"
+    $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"")
+    foreach ($key in $ScriptParams.Keys) {
+        $value = $ScriptParams[$key]
+        if ($value -is [switch] -or $value -is [bool]) {
+            if ($value) { $argList += "-$key" }
+        } else {
+            $argList += "-$key"
+            $argList += "`"$value`""
+        }
+    }
+    Start-Process -FilePath "powershell.exe" -Verb RunAs -ArgumentList ($argList -join " ")
+    exit 0
+}
+
+function Write-Utf8NoBom([string]$Path, [string]$Text) {
+    $encoding = [System.Text.UTF8Encoding]::new($false)
+    [System.IO.File]::WriteAllText($Path, $Text, $encoding)
+}
+
+function Read-DotEnv {
+    $path = Join-Path $RepoRoot ".env"
+    $values = @{}
+    if (Test-Path -LiteralPath $path) {
+        foreach ($line in Get-Content -LiteralPath $path) {
+            $trim = $line.Trim()
+            if ($trim -eq "" -or $trim.StartsWith("#")) { continue }
+            $index = $trim.IndexOf("=")
+            if ($index -lt 1) { continue }
+            $values[$trim.Substring(0, $index).Trim()] = $trim.Substring($index + 1).Trim()
+        }
+    }
+    return $values
+}
+
+function New-Secret {
+    $bytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $rng.GetBytes($bytes)
+    $rng.Dispose()
+    return ([Convert]::ToBase64String($bytes)).Replace("+", "-").Replace("/", "_").TrimEnd("=")
+}
+
+function Resolve-HostPath([string]$Path) {
+    if ([System.IO.Path]::IsPathRooted($Path)) { return $Path }
+    return (Join-Path $RepoRoot $Path)
+}
+
+function Refresh-Path {
+    $machine = [Environment]::GetEnvironmentVariable("Path", "Machine")
+    $user = [Environment]::GetEnvironmentVariable("Path", "User")
+    $env:Path = "$machine;$user"
+}
+
+function Wait-Docker([int]$Seconds = 180) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $deadline) {
+        & docker info *> $null
+        if ($LASTEXITCODE -eq 0) { return $true }
+        Start-Sleep -Seconds 3
+    }
+    return $false
+}
+
+function Start-DockerDesktop {
+    & docker desktop start *> $null
+    if ($LASTEXITCODE -eq 0) { return }
+    $exe = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
+    if (Test-Path -LiteralPath $exe) {
+        Start-Process -FilePath $exe | Out-Null
+    }
+}
+
+function Register-ResumeTask {
+    $parts = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"", "-Resume")
+    foreach ($key in $ScriptParams.Keys) {
+        if ($key -eq "Resume") { continue }
+        $value = $ScriptParams[$key]
+        if ($value -is [switch] -or $value -is [bool]) {
+            if ($value) { $parts += "-$key" }
+        } else {
+            $parts += "-$key"
+            $parts += "`"$value`""
+        }
+    }
+    $argument = $parts -join " "
+    $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $argument
+    $trigger = New-ScheduledTaskTrigger -AtLogOn
+    $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -RunLevel Highest
+    Register-ScheduledTask -TaskName $ResumeTaskName -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
+    Write-Step "registered resume task: $ResumeTaskName"
+}
+
+function Remove-ResumeTask {
+    Unregister-ScheduledTask -TaskName $ResumeTaskName -Confirm:$false -ErrorAction SilentlyContinue
+}
+
+function Ensure-FirewallRule([string]$Name, [int]$Port) {
+    $existing = Get-NetFirewallRule -DisplayName $Name -ErrorAction SilentlyContinue
+    if (-not $existing) {
+        New-NetFirewallRule -DisplayName $Name -Direction Inbound -Action Allow `
+            -Protocol TCP -LocalPort $Port -Profile Private | Out-Null
+        Write-Step "firewall rule added for TCP $Port (Private profile)"
+    }
+}
+
+function Get-GpuInfo {
+    $vendor = "none"
+    $driverMajor = 0
+    $name = ""
+    if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
+        $line = (& nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>$null | Select-Object -First 1)
+        if ($line) {
+            $parts = $line -split ","
+            $vendor = "nvidia"
+            $name = $parts[0].Trim()
+            if ($parts.Count -ge 2) {
+                $driverMajor = [int](($parts[1].Trim() -split "\.")[0])
+            }
+        }
+    }
+    if ($vendor -eq "none") {
+        try {
+            $amd = Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match "AMD|Radeon" } | Select-Object -First 1
+            if ($amd) { $vendor = "amd"; $name = $amd.Name }
+        } catch { }
+    }
+    return @{ vendor = $vendor; name = $name; driver_major = $driverMajor }
+}
+
+function Resolve-Image([hashtable]$Gpu) {
+    if ($Gpu.vendor -eq "nvidia") {
+        if ($Gpu.driver_major -ge 580) {
+            return "ghcr.io/mostlygeek/llama-swap:unified-cuda13"
+        }
+        return "ghcr.io/mostlygeek/llama-swap:unified-cuda"
+    }
+    if ($Gpu.vendor -eq "amd") {
+        return "ghcr.io/mostlygeek/llama-swap:unified-vulkan"
+    }
+    return "ghcr.io/mostlygeek/llama-swap:cpu"
+}
+
+function Install-DockerDesktop {
+    if ($SkipDockerInstall) {
+        Fail "Docker is missing and -SkipDockerInstall was set."
+    }
+
+    Write-Step "installing Docker Desktop"
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if ($winget) {
+        & winget install -e --id Docker.DockerDesktop --silent `
+            --accept-package-agreements --accept-source-agreements
+        if ($LASTEXITCODE -ne 0) {
+            Write-Step "winget installer returned $LASTEXITCODE; falling back to the official installer"
+        }
+    }
+
+    Refresh-Path
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        $url = "https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe"
+        $installer = Join-Path $env:TEMP "DockerDesktopInstaller.exe"
+        Write-Step "downloading Docker Desktop installer"
+        Invoke-WebRequest -Uri $url -OutFile $installer -UseBasicParsing
+        $process = Start-Process -FilePath $installer `
+            -ArgumentList @("install", "--quiet", "--accept-license", "--backend=wsl-2") `
+            -Wait -PassThru
+        if ($process.ExitCode -ne 0) {
+            Fail "Docker Desktop installer exited with $($process.ExitCode)"
+        }
+    }
+
+    Refresh-Path
+    $group = Get-LocalGroup -Name "docker-users" -ErrorAction SilentlyContinue
+    if ($group) {
+        try {
+            Add-LocalGroupMember -Group "docker-users" -Member $env:USERNAME -ErrorAction SilentlyContinue
+        } catch { }
+    }
+}
+
+function Set-DockerMemory([int]$Gigabytes) {
+    $settingsPath = Join-Path $env:APPDATA "Docker\settings-store.json"
+    if (-not (Test-Path -LiteralPath $settingsPath)) {
+        Write-Step "cannot find $settingsPath; set memory manually in Docker Desktop"
+        return $false
+    }
+    try {
+        $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+        $settings | Add-Member -NotePropertyName MemoryMiB -NotePropertyValue ($Gigabytes * 1024) -Force
+        $json = $settings | ConvertTo-Json -Depth 30
+        Write-Utf8NoBom $settingsPath $json
+        Write-Step "restarting Docker Desktop to apply $Gigabytes GB memory"
+        & docker desktop stop *> $null
+        Start-Sleep -Seconds 5
+        Start-DockerDesktop
+        if (-not (Wait-Docker 180)) {
+            Write-Step "Docker did not restart after the memory change"
+            return $false
+        }
+        return $true
+    } catch {
+        Write-Step "could not change Docker memory programmatically: $_"
+        return $false
+    }
+}
+
+function Install-HostExporter {
+    $version = "0.32.2"
+    $msi = Join-Path $env:TEMP "windows_exporter-$version-amd64.msi"
+    $url = "https://github.com/prometheus-community/windows_exporter/releases/download/v$version/windows_exporter-$version-amd64.msi"
+    Write-Step "installing windows_exporter $version"
+    try {
+        Invoke-WebRequest -Uri $url -OutFile $msi -UseBasicParsing
+        $process = Start-Process -FilePath "msiexec.exe" `
+            -ArgumentList @("/i", "`"$msi`"", "/qn") -Wait -PassThru
+        if ($process.ExitCode -ne 0) {
+            Write-Step "windows_exporter installer exited with $($process.ExitCode)"
+            return
+        }
+        Start-Service windows_exporter -ErrorAction SilentlyContinue
+        Ensure-FirewallRule "LLM Roundhouse - windows_exporter" 9182
+    } catch {
+        Write-Step "windows_exporter install failed: $_"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+$ScriptParams = $PSBoundParameters
+Ensure-Admin
+
+$existing = Read-DotEnv
+$hostRamGb = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 0)
+
+if ([Environment]::OSVersion.Version.Build -lt 22000) {
+    Fail "Windows 11 (build 22000+) is required for Docker Desktop + WSL2 GPU."
+}
+
+Write-Step "repository: $RepoRoot"
+Write-Step "host RAM: $hostRamGb GB"
+if (-not $Resume) {
+    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+    $hypervisor = $false
+    try { $hypervisor = [bool](Get-CimInstance Win32_ComputerSystem).HypervisorPresent } catch { }
+    if ($cpu.VirtualizationFirmwareEnabled -eq $false -and -not $hypervisor) {
+        Fail "Virtualization is disabled in BIOS/UEFI. Enable VT-x/AMD-V, then rerun."
+    }
+}
+
+# --- model directory -------------------------------------------------------
+if (-not $ModelsDir) {
+    if ($existing.ContainsKey("MODELS_DIR")) { $ModelsDir = $existing["MODELS_DIR"] } else { $ModelsDir = "./models" }
+}
+$ModelsDir = $ModelsDir.Replace("\", "/")
+$modelsPath = Resolve-HostPath $ModelsDir
+New-Item -ItemType Directory -Force -Path $modelsPath | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $RepoRoot "config\data") | Out-Null
+
+# --- WSL2 ------------------------------------------------------------------
+if (-not $Resume) {
+    $wslStatus = 0
+    try {
+        & wsl --status *> $null
+        $wslStatus = $LASTEXITCODE
+    } catch {
+        $wslStatus = 1
+    }
+
+    if ($wslStatus -ne 0) {
+        Write-Step "installing WSL2"
+        try {
+            & wsl --install --no-distribution
+        } catch {
+            Fail "wsl --install failed: $_"
+        }
+        if ($LASTEXITCODE -ne 0) {
+            Fail "wsl --install failed. Enable virtualization and retry."
+        }
+        Write-Step "WSL2 installed; a reboot is required"
+        Register-ResumeTask
+        exit 0
+    }
+
+    try {
+        & wsl --update *> $null
+        & wsl --set-default-version 2 *> $null
+    } catch {
+        Fail "WSL2 is not usable: $_"
+    }
+}
+
+# --- Docker Desktop --------------------------------------------------------
+Refresh-Path
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    Install-DockerDesktop
+    Refresh-Path
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        Write-Step "Docker installed; sign out or reboot to finish"
+        Register-ResumeTask
+        exit 0
+    }
+}
+
+if (-not (Wait-Docker 10)) {
+    Start-DockerDesktop
+    if (-not (Wait-Docker 180)) {
+        if (-not $Resume) {
+            Write-Step "Docker did not start; a reboot or sign-out may be required"
+            Register-ResumeTask
+            exit 0
+        }
+        Fail "Docker engine is not ready. Open Docker Desktop and check its status."
+    }
+}
+
+# --- GPU and image ---------------------------------------------------------
+$gpu = Get-GpuInfo
+Write-Step "GPU: $($gpu.vendor) $($gpu.name) (driver major $($gpu.driver_major))"
+
+if ($gpu.vendor -eq "nvidia") {
+    Write-Step "checking GPU passthrough"
+    & docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi *> $null
+    if ($LASTEXITCODE -ne 0) {
+        Fail "GPU is not available inside Docker. Update the NVIDIA driver and ensure Docker Desktop uses WSL2."
+    }
+    Write-Step "GPU passthrough works"
+} elseif ($gpu.vendor -eq "none") {
+    Write-Step "no GPU detected; the stack will run CPU-only"
+}
+
+$imageTag = Resolve-Image $gpu
+$imageRef = ""
+if ($existing.ContainsKey("LLAMA_SWAP_IMAGE") -and $existing["LLAMA_SWAP_IMAGE"] -match "@sha256:") {
+    $imageRef = $existing["LLAMA_SWAP_IMAGE"]
+    Write-Step "keeping pinned image $imageRef"
+} else {
+    Write-Step "pulling $imageTag"
+    & docker pull $imageTag
+    if ($LASTEXITCODE -ne 0) {
+        Fail "docker pull $imageTag failed"
+    }
+    $digest = (& docker inspect --format "{{index .RepoDigests 0}}" $imageTag 2>$null | Select-Object -First 1)
+    if ($digest) {
+        $imageRef = $digest
+    } else {
+        $imageRef = $imageTag
+    }
+    Write-Step "image: $imageRef"
+}
+
+# --- memory ----------------------------------------------------------------
+$memoryTarget = $MemoryGB
+if ($memoryTarget -le 0) {
+    $memoryTarget = [math]::Floor($hostRamGb * 0.8)
+}
+$current = (& docker info --format "{{.MemTotal}}" 2>$null)
+$currentGb = 0
+if ($current) { $currentGb = [math]::Round([int64]$current / 1GB, 1) }
+if ($currentGb -gt 0 -and $currentGb -lt $memoryTarget) {
+    Write-Step "Docker memory is $currentGb GB; target is $memoryTarget GB"
+    if ($ConfigureMemory) {
+        if (-not (Set-DockerMemory $memoryTarget)) {
+            Write-Step "set memory manually: Docker Desktop -> Settings -> Resources -> $memoryTarget GB"
+        }
+    } else {
+        Write-Step "set memory manually: Docker Desktop -> Settings -> Resources -> $memoryTarget GB"
+        Write-Step "or rerun with -ConfigureMemory (experimental)"
+    }
+} elseif ($currentGb -gt 0) {
+    Write-Step "Docker memory: $currentGb GB"
+}
+
+# --- .env ------------------------------------------------------------------
+$port = if ($existing.ContainsKey("LLAMA_SWAP_PORT")) { $existing["LLAMA_SWAP_PORT"] } else { "8080" }
+$controlPort = if ($existing.ContainsKey("CONTROL_PORT")) { $existing["CONTROL_PORT"] } else { "9095" }
+$apiKey = if ($existing.ContainsKey("API_KEY") -and $existing["API_KEY"]) { $existing["API_KEY"] } else { New-Secret }
+$grafanaPassword = if ($existing.ContainsKey("GRAFANA_ADMIN_PASSWORD") -and $existing["GRAFANA_ADMIN_PASSWORD"]) { $existing["GRAFANA_ADMIN_PASSWORD"] } else { New-Secret }
+if (-not $PSBoundParameters.ContainsKey("StopScope") -and $existing.ContainsKey("STOP_SCOPE")) {
+    $StopScope = $existing["STOP_SCOPE"]
+}
+if ($StopScope -notin @("stack", "docker", "all")) {
+    $StopScope = "stack"
+}
+
+$envLines = @(
+    "# Generated by bootstrap.ps1. Machine-specific; do not commit.",
+    "PLATFORM=windows",
+    "RUNTIME=docker",
+    "PUID=0",
+    "PGID=0",
+    "MODELS_DIR=$ModelsDir",
+    "GPU_VENDOR=$($gpu.vendor)",
+    "LLAMA_SWAP_IMAGE=$imageRef",
+    "LLAMA_SWAP_PORT=$port",
+    "CONTROL_PORT=$controlPort",
+    "STOP_SCOPE=$StopScope",
+    "API_KEY=$apiKey",
+    "GRAFANA_ADMIN_PASSWORD=$grafanaPassword",
+    "MONITORING=on",
+    "PROMETHEUS_PORT=9090",
+    "GRAFANA_PORT=3000",
+    "LOKI_PORT=3100",
+    "CONTAINER_METRICS=auto"
+)
+Write-Utf8NoBom (Join-Path $RepoRoot ".env") (($envLines -join "`n") + "`n")
+Write-Utf8NoBom (Join-Path $RepoRoot "config\api_key") $apiKey
+Write-Step ".env written"
+
+Ensure-FirewallRule "LLM Roundhouse API" ([int]$port)
+
+if ($InstallHostExporter) {
+    Install-HostExporter
+}
+
+# --- start -----------------------------------------------------------------
+Write-Step "starting the stack"
+& (Join-Path $RepoRoot "platforms\windows\server.ps1") start
+if (-not $?) {
+    Fail "server.ps1 start failed"
+}
+
+& (Join-Path $RepoRoot "platforms\windows\server.ps1") install-shortcuts
+
+if ($Verify) {
+    & (Join-Path $RepoRoot "platforms\windows\server.ps1") verify
+    if (-not $?) { Fail "verify failed" }
+}
+
+Remove-ResumeTask
+Write-Step "done"
+Write-Step "API:   http://localhost:$port/v1"
+Write-Step "UI:    http://localhost:$port/ui"
+Write-Step "models: $ModelsDir"
+Write-Step "add a model, then run: .\platforms\windows\server.ps1 refresh"

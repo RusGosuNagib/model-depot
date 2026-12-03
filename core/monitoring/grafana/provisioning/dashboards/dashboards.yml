@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: llm-roundhouse
+    orgId: 1
+    folder: LLM Roundhouse
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

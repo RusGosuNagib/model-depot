@@ -1,0 +1,30 @@
+# Policy shared by every deployment. Machine facts belong in .env, not here.
+
+# Unload a model after this many seconds of inactivity. 0 never unloads.
+ttl_seconds: 3600
+
+# Context window policy. The scanner lowers the context to fit available
+# memory, but never below min_context.
+max_context: 32768
+min_context: 4096
+
+# One model at a time is enforced by llama-swap's default routing.
+max_loaded_models: 1
+
+# KV cache type used for fit calculations: f16, q8_0, q4_0, q4_1, q5_0, q5_1
+kv_cache: q8_0
+
+# Memory reserved for the driver, display, CUDA context and fragmentation.
+vram_reserve_bytes: 805306368        # 768 MiB
+ram_reserve_bytes: 2147483648        # 2 GiB
+gpu_overhead_bytes: 536870912        # 512 MiB
+
+# Scanner polling interval (seconds). inotify does not cross Docker bind mounts
+# on Windows, so polling is deliberate.
+scan_interval_seconds: 60
+
+# CPU threads for device: cpu. "auto" uses the container's CPU count.
+threads: auto
+
+# Flags added to every llama-server command unless overridden per model.
+extra_flags: []

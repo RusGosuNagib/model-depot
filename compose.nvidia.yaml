@@ -1,0 +1,12 @@
+# NVIDIA GPU passthrough. Selected by the platform server script when
+# GPU_VENDOR=nvidia. Requires the NVIDIA container toolkit (Linux) or Docker
+# Desktop with WSL2 GPU support (Windows).
+services:
+  llama-swap:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

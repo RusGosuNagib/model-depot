@@ -1,0 +1,28 @@
+# Per-machine configuration and secrets
+.env
+config/machine.yaml
+
+# Generated at runtime
+config/llama-swap.yaml
+config/inventory.json
+config/resources.json
+config/api_key
+config/data/
+core/monitoring/prometheus/targets/*.yml
+!core/monitoring/prometheus/targets/.gitkeep
+
+# Models are never part of the repository
+models/
+
+# Python
+**/__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

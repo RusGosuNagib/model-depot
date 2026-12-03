@@ -1,0 +1,6 @@
+# Written by platforms/*/server.* at start/refresh.
+# The file is gitignored. Example (Windows):
+#
+# - targets: ["host.docker.internal:9182"]
+#   labels:
+#     instance: windows-host

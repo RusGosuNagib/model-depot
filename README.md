@@ -1,0 +1,140 @@
+# LLM Roundhouse
+
+A portable, self-hosted model depot: one OpenAI-compatible endpoint that starts
+models on demand, keeps exactly one loaded, unloads idle models, discovers new
+GGUF files automatically, and exposes metrics and a dashboard.
+
+```
+                 ┌──────────────────────────────────────────┐
+  OpenCode ─────▶│  llama-swap :8080                        │
+  any OpenAI     │    ├─ llama-server  (gpu model)           │
+  client         │    └─ llama-server  (cpu model)           │
+                 └──────────────▲───────────────────────────┘
+                                │ config
+                 ┌──────────────┴───────────────────────────┐
+                 │  control :9095  scanner + inventory +     │
+                 │  Activity metrics + Prometheus HTTP SD    │
+                 └──────────────▲───────────────────────────┘
+                                │
+                 Prometheus ── Grafana ── Loki ── Alloy
+```
+
+## What it does
+
+- **On-demand lifecycle.** A request for a model starts its `llama-server`;
+  switching to another model unloads the previous one. Idle models unload after
+  a TTL.
+- **Filesystem discovery.** Drop a GGUF into `MODELS_DIR/<model-id>/` and it
+  appears in `/v1/models` within a minute. No hand-written model list.
+- **Fit by facts, not guesses.** The scanner reads GGUF metadata and real file
+  sizes, computes the KV cache, and picks `gpu`, `cpu` or `too_big` against the
+  machine's actual VRAM/RAM.
+- **One endpoint.** `http://host:8080/v1`, `/v1/models`, `/ui`, `/running`,
+  `/metrics`.
+- **Observability.** Prometheus, Grafana, Loki and Alloy under an optional
+  compose profile; per-model llama.cpp metrics through `/upstream`.
+
+## Supported platforms
+
+| Platform | Runtime | Status |
+| --- | --- | --- |
+| Windows 11 + NVIDIA (Docker Desktop) | `docker` | reference target |
+| Linux + NVIDIA (Docker Engine) | `docker` | supported |
+| Linux + AMD (Docker Engine) | `docker` | supported, Vulkan image |
+| macOS Apple Silicon | `native` | experimental (Metal, no Docker GPU) |
+
+See [docs/PLATFORMS.md](docs/PLATFORMS.md).
+
+## Quick start (Windows 11)
+
+```powershell
+git clone <repo>
+cd llm-roundhouse
+.\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models
+```
+
+`bootstrap.ps1` installs WSL2 and Docker Desktop if they are missing, verifies
+GPU passthrough, resolves the image digest, generates `.env`, starts the stack,
+runs `verify`, and creates desktop shortcuts. Reboots may be required; the
+script resumes itself with a scheduled task.
+
+Then add a model:
+
+```text
+D:\llm\models\qwen3-14b\Qwen3-14B-Q4_K_M.gguf
+```
+
+Run `.\platforms\windows\server.ps1 refresh`, or wait for the scanner. Check
+`http://localhost:8080/v1/models` and `http://localhost:8080/ui`.
+
+## Quick start (Linux)
+
+```bash
+git clone <repo>
+cd llm-roundhouse
+./platforms/linux/bootstrap.sh --models-dir /srv/models
+```
+
+## Commands
+
+Windows (`platforms/windows/server.ps1`) and Linux
+(`platforms/linux/server.sh`) expose the same verbs:
+
+| Command | Action |
+| --- | --- |
+| `start` | start the core stack (and monitoring if enabled) |
+| `stop` | stop according to `STOP_SCOPE` |
+| `status` | containers, loaded model, links |
+| `refresh` | rescan models, refresh resource snapshot |
+| `doctor` | preflight checks with actionable errors |
+| `verify` | acceptance tests: models, cold start, swaps, memory |
+| `install-shortcuts` | desktop shortcuts (Windows/Linux) |
+
+## Adding a model
+
+```text
+models/
+  qwen3-14b/
+    Qwen3-14B-Q4_K_M.gguf
+    overrides.yaml          # optional
+  inkling-2-mini/
+    inkling-2-mini-IQ2_XXS.gguf
+```
+
+`overrides.yaml`:
+
+```yaml
+name: Qwen3 14B
+device: auto            # auto | gpu | cpu | hybrid
+context: 16384          # pin the context instead of auto-fitting
+tools: true             # enable --jinja and advertise tool support
+kv_cache: q8_0
+flags: ["--flash-attn"]
+ttl: 1800
+```
+
+See [docs/ADDING-A-MODEL.md](docs/ADDING-A-MODEL.md).
+
+## Security
+
+- `/v1` is protected by `API_KEY` (Bearer token).
+- The port is meant for LAN/VPN only. Do not expose it to the internet.
+- `.env` holds secrets and is gitignored.
+- The control container writes generated config; it does not need the Docker
+  socket for the default feature set.
+
+## Layout
+
+```
+core/          OS-neutral: compose, scanner, monitoring, OpenCode config
+platforms/     host adapters: windows / linux / macos
+config/        defaults.yaml (committed), generated files (gitignored)
+docs/          platform matrix, model guide, troubleshooting
+```
+
+## Documentation
+
+- [docs/PLATFORMS.md](docs/PLATFORMS.md) — platform matrix and host adapters.
+- [docs/ADDING-A-MODEL.md](docs/ADDING-A-MODEL.md) — directory layout, overrides.
+- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — OOM, slow loads, tools.
+- [AGENTS.md](AGENTS.md) — runbook for an agent operating the server.

@@ -1,0 +1,10 @@
+# AMD GPU passthrough for Linux. Selected by the platform server script when
+# GPU_VENDOR=amd on Linux. The unified-vulkan image is used in that case.
+services:
+  llama-swap:
+    devices:
+      - /dev/kfd
+      - /dev/dri
+    group_add:
+      - video
+      - render

@@ -1,0 +1,22 @@
+{
+  // Template. Replace the host, then list the model IDs that the server
+  // reports at GET /v1/models. The list is static because OpenCode does not
+  // auto-discover custom OpenAI-compatible providers.
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "roundhouse": {
+      "name": "LLM Roundhouse",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "env": ["ROUNDHOUSE_API_KEY"],
+      "settings": {
+        "baseURL": "http://CHANGE-ME:8080/v1",
+        "headerTimeout": 900000,
+        "chunkTimeout": false
+      },
+      "models": {
+        "qwen3-14b": { "name": "Qwen3 14B" },
+        "inkling-2-mini": { "name": "Inkling 2 mini" }
+      }
+    }
+  }
+}

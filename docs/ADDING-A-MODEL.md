@@ -1,0 +1,98 @@
+# Adding a model
+
+The filesystem is the source of truth. There is no model list to edit.
+
+## Layout
+
+```
+MODELS_DIR/
+  qwen3-14b/
+    Qwen3-14B-Q4_K_M.gguf
+    overrides.yaml            # optional
+  inkling-2-mini/
+    inkling-2-mini-IQ2_XXS.gguf
+  vision-model/
+    model-Q4_K_M.gguf
+    mmproj-model-f16.gguf     # detected as the vision projector
+  split-model/
+    model-00001-of-00004.gguf
+    model-00002-of-00004.gguf
+    ...
+```
+
+Rules:
+
+- The directory name becomes the model ID (`qwen3-14b`).
+- One model per directory. Multiple unrelated GGUFs in one directory get IDs
+  like `dir--stem`.
+- Split shards are detected by `-00001-of-00004.gguf`; only the first shard is
+  passed to `llama-server`.
+- `mmproj*.gguf` is attached automatically as `--mmproj`.
+- Files directly in `MODELS_DIR` are also discovered, using the file stem as
+  the ID.
+
+## overrides.yaml
+
+```yaml
+name: Qwen3 14B
+device: auto            # auto | gpu | cpu | hybrid
+context: 16384          # pin the context instead of auto-fitting
+gpu_layers: 99          # device: gpu or hybrid
+n_cpu_moe: 20           # device: hybrid, MoE models
+threads: 12             # device: cpu
+no_mmap: true           # device: cpu
+kv_cache: q8_0          # f16 | q8_0 | q4_0 | ...
+tools: true             # adds --jinja and advertises tool support
+embeddings: false       # adds --embeddings
+rerank: false           # adds --reranking
+ttl: 1800               # seconds of inactivity
+flags:                  # extra llama-server flags, verbatim
+  - "--flash-attn"
+```
+
+`device: auto` is the default: the scanner prefers GPU (possibly at a smaller
+context), then CPU, then reports `too_big`.
+
+## Fit verdicts
+
+| Verdict | Meaning |
+| --- | --- |
+| `fits` | runs on the GPU at the chosen context |
+| `slow` | does not fit VRAM; runs on CPU |
+| `forced` | `device: cpu` was requested |
+| `hybrid` | `device: hybrid` was requested |
+| `too_big` | does not fit VRAM or RAM at the minimum context |
+| `error` | GGUF metadata could not be read |
+
+A `too_big` model is not added to llama-swap. It still appears in the inventory
+and in the control dashboard.
+
+## Refresh and verify
+
+```bash
+# Windows
+.\platforms\windows\server.ps1 refresh
+
+# Linux
+./platforms/linux/server.sh refresh
+```
+
+The scanner also polls every 60 seconds. A new file appears at
+`GET /v1/models` without restarting containers.
+
+```bash
+curl -s http://HOST:8080/v1/models -H "Authorization: Bearer $API_KEY"
+```
+
+## CPU-only models
+
+Set `device: cpu`. On Windows the model runs inside the Docker/WSL VM, so the
+VM memory limit must be large enough. On Linux it uses the container's memory.
+The scanner accounts for KV cache and overhead, but it cannot change the VM
+limit; `doctor` reports it.
+
+## Tool calling
+
+Default is `tools: false`. Set `tools: true` for models known to support tool
+calling. The scanner then adds `--jinja` and advertises the capability in
+`/v1/models`. Test it from OpenCode before relying on it.

@@ -1,0 +1,156 @@
+name: llm-roundhouse
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+services:
+  control:
+    build:
+      context: ./core/scanner
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${CONTROL_PORT:-9095}:9095"
+    volumes:
+      - ./config:/config
+      - ./config/data:/data
+      - ${MODELS_DIR:-./models}:/models:ro
+    environment:
+      MODELS_DIR: /models
+      MODELS_MOUNT: /models
+      CONFIG_DIR: /config
+      LLAMA_SERVER_BIN: llama-server
+      LLAMA_SWAP_URL: http://llama-swap:8080
+      API_KEY: ${API_KEY:-}
+      ACTIVITY_DB: /data/metrics.db
+      RESOURCES_FILE: /config/resources.json
+      SCAN_CACHE_FILE: /data/scan_cache.json
+      CONTROL_PORT: "9095"
+    command: ["python", "scan.py", "--serve", "--interval", "60"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os,sys; sys.exit(0 if os.path.getsize('/config/llama-swap.yaml') > 0 else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    logging: *default-logging
+
+  llama-swap:
+    image: ${LLAMA_SWAP_IMAGE:-ghcr.io/mostlygeek/llama-swap:unified-cuda13}
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    depends_on:
+      control:
+        condition: service_healthy
+    ports:
+      - "${LLAMA_SWAP_PORT:-8080}:8080"
+    volumes:
+      - ./config:/etc/llama-swap/config:ro
+      - ./config/data:/data
+      - ${MODELS_DIR:-./models}:/models:ro
+    environment:
+      LLAMA_SWAP_CONFIG: /etc/llama-swap/config/llama-swap.yaml
+      LLAMA_SWAP_LISTEN: 0.0.0.0:8080
+      LLAMA_SWAP_WATCH_CONFIG: "true"
+      API_KEY: ${API_KEY:-}
+    logging: *default-logging
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./core/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./core/monitoring/prometheus/targets:/etc/prometheus/targets:ro
+      - ./config:/etc/prometheus/roundhouse:ro
+      - prom_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=30d"
+      - "--web.enable-lifecycle"
+    logging: *default-logging
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+      - loki
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./core/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./core/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    logging: *default-logging
+
+  loki:
+    image: grafana/loki:3.3.2
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    ports:
+      - "${LOKI_PORT:-3100}:3100"
+    volumes:
+      - ./core/monitoring/loki/loki-config.yml:/etc/loki/config.yml:ro
+      - loki_data:/loki
+    command: ["-config.file=/etc/loki/config.yml"]
+    logging: *default-logging
+
+  alloy:
+    image: grafana/alloy:v1.5.1
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    depends_on:
+      - loki
+    volumes:
+      - ./core/monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy
+    command:
+      - "run"
+      - "/etc/alloy/config.alloy"
+      - "--server.http.listen-addr=0.0.0.0:12345"
+      - "--storage.path=/var/lib/alloy"
+    logging: *default-logging
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    profiles: ["cadvisor"]
+    restart: unless-stopped
+    privileged: true
+    ports:
+      - "8081:8081"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    devices:
+      - /dev/kmsg
+    logging: *default-logging
+
+volumes:
+  prom_data:
+  grafana_data:
+  loki_data:
+  alloy_data:

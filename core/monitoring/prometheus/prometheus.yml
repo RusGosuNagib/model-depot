@@ -1,0 +1,38 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 30s
+
+scrape_configs:
+  # llama-swap: host (inside the container) and GPU metrics.
+  - job_name: llama-swap
+    authorization:
+      credentials_file: /etc/prometheus/roundhouse/api_key
+    static_configs:
+      - targets: ["llama-swap:8080"]
+
+  # Per-model llama.cpp metrics. The control service returns one target per
+  # model that is currently ready, using /upstream/<model>/metrics.
+  - job_name: llamacpp
+    authorization:
+      credentials_file: /etc/prometheus/roundhouse/api_key
+    http_sd_configs:
+      - url: http://control:9095/prom_targets
+        refresh_interval: 15s
+
+  # LLM Roundhouse inventory and Activity-derived metrics.
+  - job_name: control
+    static_configs:
+      - targets: ["control:9095"]
+
+  # Optional: only scraped when the cadvisor profile is active.
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8081"]
+
+  # Native host exporter. Written by the platform server script:
+  #   Windows: host.docker.internal:9182 (windows_exporter)
+  #   Linux:   host.docker.internal:9100 (node_exporter)
+  - job_name: host
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/*.yml"]
+        refresh_interval: 30s
