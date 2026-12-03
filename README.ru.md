@@ -155,23 +155,23 @@ docs/          матрица платформ, гайд по моделям, tr
 
 ## Планы
 
-Первые в очереди: preflight с машинно-читаемым отказом, `/readyz`, admission
-control, desired state. В [docs/BACKLOG.ru.md](docs/BACKLOG.ru.md) есть таблица
-этих пунктов и upstream-механизм, который каждый заимствует (`llama.cpp --fit`,
-health из KServe V2, лимиты llama-swap, `keep_alive` у Ollama).
+Пункты пронумерованы в том порядке, в котором мы собираемся их делать. В
+[docs/BACKLOG.ru.md](docs/BACKLOG.ru.md) тот же порядок и upstream-механизм,
+который каждый пункт заимствует (`llama.cpp --fit`, health из KServe V2, лимиты
+llama-swap, `keep_alive` у Ollama).
 
-- Профили параметров поверх одного артефакта
+- Preflight с машинно-читаемым отказом
+- `/readyz` и структурированные логи
+- Гигиена логов и capture
 - Явные состояния жизненного цикла и thermal roster
 - Desired state vs observed state
-- Preflight с машинно-читаемым отказом
+- Жёсткие лимиты и admission control
 - Operation slot / single-writer lock
+- Профили параметров поверх одного артефакта
 - Entity spine и refcount вместе с профилями
 - Startup reconciliation и уборка мусора
-- No-network by default, управляемый конфигом
-- Жёсткие лимиты и admission control
-- Гигиена логов и capture
-- `/readyz` и структурированные логи
 - Бенчмарки p50/p99 и leak/containment drill
+- No-network by default, управляемый конфигом
 - Fuzz для GGUF-парсера
 
 Подробные заметки по дизайну: [docs/BACKLOG.ru.md](docs/BACKLOG.ru.md).
