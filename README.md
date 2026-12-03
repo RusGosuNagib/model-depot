@@ -144,6 +144,24 @@ both, run `python scripts/docs_sync.py --update` and commit the two files plus
 one-sided change cannot be merged. For a local guard, run
 `git config core.hooksPath .githooks` once.
 
+## Roadmap
+
+- Param profiles over one artifact
+- Explicit lifecycle states and a thermal roster
+- Desired state vs observed state
+- Preflight with machine-readable refusal
+- Operation slot / single-writer lock
+- Entity spine and refcount together with profiles
+- Startup reconciliation and garbage collection
+- No-network by default, configurable
+- Hard limits and admission control
+- Log and capture hygiene
+- `/readyz` and structured logs
+- p50/p99 benchmarks and a leak/containment drill
+- Fuzz the GGUF parser
+
+See [docs/BACKLOG.md](docs/BACKLOG.md) for the full design notes.
+
 ## Documentation
 
 - [docs/PLATFORMS.md](docs/PLATFORMS.md) — platform matrix and host adapters.

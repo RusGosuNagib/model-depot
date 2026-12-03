@@ -4,7 +4,7 @@
     {
       "source": "README.md",
       "translation": "README.ru.md",
-      "source_sha256": "c8a8f8b1e6f310d410ee42d2716f58703e6aa25beaa26ca50dc1b754a9be3271"
+      "source_sha256": "8f2c19d144c5b3a11a1d524bd6255a69eb897a3d33a43a36b3d49d292675d47f"
     },
     {
       "source": "AGENTS.md",
@@ -30,6 +30,11 @@
       "source": "docs/TROUBLESHOOTING.md",
       "translation": "docs/TROUBLESHOOTING.ru.md",
       "source_sha256": "339dfa4ef088027f6e8a19437668da55646e9ea6956e0ab310755a9dd3c3221e"
+    },
+    {
+      "source": "docs/BACKLOG.md",
+      "translation": "docs/BACKLOG.ru.md",
+      "source_sha256": "7fe8f62daea49081bcd521477020e5ed458f6971b92063e6e524d0d2067de6cf"
     },
     {
       "source": "platforms/macos/README.md",

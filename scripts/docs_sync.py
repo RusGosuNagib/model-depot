@@ -31,6 +31,7 @@ PAIRS = [
     ("docs/ADDING-A-MODEL.md", "docs/ADDING-A-MODEL.ru.md"),
     ("docs/MONITORING.md", "docs/MONITORING.ru.md"),
     ("docs/TROUBLESHOOTING.md", "docs/TROUBLESHOOTING.ru.md"),
+    ("docs/BACKLOG.md", "docs/BACKLOG.ru.md"),
     ("platforms/macos/README.md", "platforms/macos/README.ru.md"),
 ]
 

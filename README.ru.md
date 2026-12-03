@@ -146,6 +146,24 @@ docs/          матрица платформ, гайд по моделям, tr
 `--check`, поэтому одностороннее изменение не пройдёт. Для локальной проверки
 один раз выполни `git config core.hooksPath .githooks`.
 
+## Планы
+
+- Профили параметров поверх одного артефакта
+- Явные состояния жизненного цикла и thermal roster
+- Desired state vs observed state
+- Preflight с машинно-читаемым отказом
+- Operation slot / single-writer lock
+- Entity spine и refcount вместе с профилями
+- Startup reconciliation и уборка мусора
+- No-network by default, управляемый конфигом
+- Жёсткие лимиты и admission control
+- Гигиена логов и capture
+- `/readyz` и структурированные логи
+- Бенчмарки p50/p99 и leak/containment drill
+- Fuzz для GGUF-парсера
+
+Подробные заметки по дизайну: [docs/BACKLOG.ru.md](docs/BACKLOG.ru.md).
+
 ## Документация
 
 - [docs/PLATFORMS.ru.md](docs/PLATFORMS.ru.md) — матрица платформ и адаптеры хоста.
