@@ -1,4 +1,4 @@
-name: llm-roundhouse
+name: model-depot
 
 x-logging: &default-logging
   driver: json-file
@@ -75,7 +75,7 @@ services:
     volumes:
       - ./core/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./core/monitoring/prometheus/targets:/etc/prometheus/targets:ro
-      - ./config:/etc/prometheus/roundhouse:ro
+      - ./config:/etc/prometheus/model-depot:ro
       - prom_data:/prometheus
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"

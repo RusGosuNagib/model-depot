@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LLM Roundhouse host controller for Linux.
+# Model Depot host controller for Linux.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,8 +32,8 @@ if [[ "$GPU_VENDOR" == "auto" ]]; then
   fi
 fi
 
-log()  { printf '[roundhouse] %s\n' "$*"; }
-die()  { printf '[roundhouse] ERROR: %s\n' "$*" >&2; exit 1; }
+log()  { printf '[model-depot] %s\n' "$*"; }
+die()  { printf '[model-depot] ERROR: %s\n' "$*" >&2; exit 1; }
 
 compose() {
   local args=(compose --env-file .env -f compose.yaml)
@@ -179,13 +179,13 @@ show_status() {
 import json, sys
 try:
     models = json.loads(sys.argv[1]).get("data", [])
-    print(f"[roundhouse] models ({len(models)}): " + ", ".join(m.get("id", "?") for m in models))
+    print(f"[model-depot] models ({len(models)}): " + ", ".join(m.get("id", "?") for m in models))
 except Exception:
-    print("[roundhouse] models: endpoint not reachable")
+    print("[model-depot] models: endpoint not reachable")
 try:
     running = json.loads(sys.argv[2]).get("running", [])
     ready = [m.get("model") for m in running if m.get("state") == "ready"]
-    print("[roundhouse] loaded: " + (", ".join(ready) if ready else "none"))
+    print("[model-depot] loaded: " + (", ".join(ready) if ready else "none"))
 except Exception:
     pass
 PY
@@ -249,7 +249,7 @@ doctor() {
   fi
 
   local foreign
-  foreign="$(docker ps --format '{{.Names}}' 2>/dev/null | grep -v '^llm-roundhouse' || true)"
+  foreign="$(docker ps --format '{{.Names}}' 2>/dev/null | grep -v '^model-depot' || true)"
   if [[ -n "$foreign" && "$STOP_SCOPE" != "stack" ]]; then
     echo "  [WARN] other containers are running and STOP_SCOPE=$STOP_SCOPE"
     echo "         stop will affect: $(echo "$foreign" | tr '\n' ' ')"
@@ -292,7 +292,7 @@ def call(method, path, body=None, timeout=600):
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.load(response)
 
-print("[roundhouse] verify")
+print("[model-depot] verify")
 try:
     models = call("GET", "/v1/models", timeout=30).get("data", [])
 except Exception as exc:
@@ -319,7 +319,7 @@ for model_id in ids:
         failed += 1
         print(f"  [FAIL] {model_id} after {time.time() - started:.1f}s: {exc}")
 
-print(f"[roundhouse] swap test ({swaps} rounds)")
+print(f"[model-depot] swap test ({swaps} rounds)")
 for round_index in range(swaps):
     model_id = ids[round_index % len(ids)]
     try:
@@ -361,11 +361,11 @@ shortcuts() {
 
   write_shortcut() {
     local command="$1" name="$2" terminal="$3"
-    local file="$apps/llm-roundhouse-${command}.desktop"
+    local file="$apps/model-depot-${command}.desktop"
     cat > "$file" <<EOF
 [Desktop Entry]
 Type=Application
-Name=LLM Roundhouse — ${name}
+Name=Model Depot — ${name}
 Comment=${name} the local model depot
 Exec=${REPO_ROOT}/platforms/linux/server.sh ${command}
 Path=${REPO_ROOT}
@@ -393,11 +393,11 @@ install_service() {
   local service_user="${SUDO_USER:-$USER}"
   local service_home
   service_home="$(getent passwd "$service_user" | cut -d: -f6 || echo "$HOME")"
-  local unit="/etc/systemd/system/llm-roundhouse.service"
+  local unit="/etc/systemd/system/model-depot.service"
 
   sudo tee "$unit" >/dev/null <<EOF
 [Unit]
-Description=LLM Roundhouse model depot
+Description=Model Depot
 After=network-online.target docker.service
 Wants=network-online.target
 
@@ -416,7 +416,7 @@ WantedBy=multi-user.target
 EOF
 
   sudo systemctl daemon-reload
-  sudo systemctl enable --now llm-roundhouse.service
+  sudo systemctl enable --now model-depot.service
   log "systemd unit installed and started"
 }
 

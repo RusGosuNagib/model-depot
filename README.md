@@ -1,6 +1,8 @@
-# LLM Roundhouse
+# Model Depot
 
 **English** | [Русский](README.ru.md)
+
+> Single-host model depot for llama.cpp.
 
 A portable, self-hosted model depot: one OpenAI-compatible endpoint that starts
 models on demand, keeps exactly one loaded, unloads idle models, discovers new
@@ -51,7 +53,7 @@ See [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ```powershell
 git clone <repo>
-cd llm-roundhouse
+cd model-depot
 .\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models -InstallHostExporter
 ```
 
@@ -74,7 +76,7 @@ Run `.\platforms\windows\server.ps1 refresh`, or wait for the scanner. Check
 
 ```bash
 git clone <repo>
-cd llm-roundhouse
+cd model-depot
 ./platforms/linux/bootstrap.sh --models-dir /srv/models
 ```
 

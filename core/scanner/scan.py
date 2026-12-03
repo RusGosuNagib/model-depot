@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LLM Roundhouse scanner.
+"""Model Depot scanner.
 
 Walks the models directory, reads GGUF metadata, fits each model against the
 machine's real memory, renders llama-swap's config and serves inventory and
@@ -286,7 +286,7 @@ def render_config(
             "name": model["name"],
             "description": model["description"],
             "metadata": {
-                "roundhouse": {
+                "model_depot": {
                     "device": model["device"],
                     "context": model["context"],
                     "quant": model["quant"],
@@ -664,7 +664,7 @@ class AppState:
         return f"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>LLM Roundhouse</title>
+<title>Model Depot</title>
 <style>
   body {{ font-family: system-ui, sans-serif; margin: 2rem; color: #ddd; background: #111; }}
   table {{ border-collapse: collapse; width: 100%; }}
@@ -672,7 +672,7 @@ class AppState:
   a {{ color: #7cc4ff; }}
   .muted {{ color: #888; }}
 </style>
-<h1>LLM Roundhouse</h1>
+<h1>Model Depot</h1>
 <p class="muted">
   {html.escape(str(resources.get('platform') or ''))} ·
   {html.escape(str(accelerator.get('name') or 'no accelerator'))} ·
@@ -732,7 +732,7 @@ def serve(state: AppState, port: int) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="LLM Roundhouse scanner")
+    parser = argparse.ArgumentParser(description="Model Depot scanner")
     parser.add_argument("--models-dir", default=os.environ.get("MODELS_DIR", "/models"))
     parser.add_argument("--config-dir", default=os.environ.get("CONFIG_DIR", "/config"))
     parser.add_argument("--defaults", default=None)

@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Bootstrap LLM Roundhouse on Windows 11.
+  Bootstrap Model Depot on Windows 11.
 
 .DESCRIPTION
   Installs WSL2 and Docker Desktop if missing, verifies GPU passthrough,
@@ -28,7 +28,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location -LiteralPath $RepoRoot
 
-$ResumeTaskName = "LLM-Roundhouse-Bootstrap"
+$ResumeTaskName = "Model-Depot-Bootstrap"
 
 function Write-Step([string]$Message) {
     Write-Host "[bootstrap] $Message"
@@ -268,7 +268,7 @@ function Install-HostExporter {
             return
         }
         Start-Service windows_exporter -ErrorAction SilentlyContinue
-        Ensure-FirewallRule "LLM Roundhouse - windows_exporter" 9182
+        Ensure-FirewallRule "Model Depot - windows_exporter" 9182
     } catch {
         Write-Step "windows_exporter install failed: $_"
     }
@@ -458,7 +458,7 @@ Write-Utf8NoBom (Join-Path $RepoRoot ".env") (($envLines -join "`n") + "`n")
 Write-Utf8NoBom (Join-Path $RepoRoot "config\api_key") $apiKey
 Write-Step ".env written"
 
-Ensure-FirewallRule "LLM Roundhouse API" ([int]$port)
+Ensure-FirewallRule "Model Depot API" ([int]$port)
 
 if ($InstallHostExporter) {
     Install-HostExporter

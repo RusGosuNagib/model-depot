@@ -4,10 +4,10 @@
   // auto-discover custom OpenAI-compatible providers.
   "$schema": "https://opencode.ai/config.json",
   "providers": {
-    "roundhouse": {
-      "name": "LLM Roundhouse",
+    "model-depot": {
+      "name": "Model Depot",
       "package": "@opencode/ai/providers/openai-compatible",
-      "env": ["ROUNDHOUSE_API_KEY"],
+      "env": ["MODEL_DEPOT_API_KEY"],
       "settings": {
         "baseURL": "http://CHANGE-ME:8080/v1",
         "headerTimeout": 900000,

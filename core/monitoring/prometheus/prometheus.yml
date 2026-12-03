@@ -6,7 +6,7 @@ scrape_configs:
   # llama-swap: host (inside the container) and GPU metrics.
   - job_name: llama-swap
     authorization:
-      credentials_file: /etc/prometheus/roundhouse/api_key
+      credentials_file: /etc/prometheus/model-depot/api_key
     static_configs:
       - targets: ["llama-swap:8080"]
 
@@ -14,12 +14,12 @@ scrape_configs:
   # model that is currently ready, using /upstream/<model>/metrics.
   - job_name: llamacpp
     authorization:
-      credentials_file: /etc/prometheus/roundhouse/api_key
+      credentials_file: /etc/prometheus/model-depot/api_key
     http_sd_configs:
       - url: http://control:9095/prom_targets
         refresh_interval: 15s
 
-  # LLM Roundhouse inventory and Activity-derived metrics.
+  # Model Depot inventory and Activity-derived metrics.
   - job_name: control
     static_configs:
       - targets: ["control:9095"]

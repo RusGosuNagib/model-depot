@@ -1,6 +1,8 @@
-# LLM Roundhouse
+# Model Depot
 
 [English](README.md) | **Русский**
+
+> Депо моделей для llama.cpp на одной машине.
 
 Портативное самохостинговое депо моделей: один OpenAI-совместимый эндпоинт,
 который запускает модели по требованию, держит загруженной ровно одну,
@@ -53,7 +55,7 @@
 
 ```powershell
 git clone <repo>
-cd llm-roundhouse
+cd model-depot
 .\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models -InstallHostExporter
 ```
 
@@ -76,7 +78,7 @@ D:\llm\models\qwen3-14b\Qwen3-14B-Q4_K_M.gguf
 
 ```bash
 git clone <repo>
-cd llm-roundhouse
+cd model-depot
 ./platforms/linux/bootstrap.sh --models-dir /srv/models
 ```
 

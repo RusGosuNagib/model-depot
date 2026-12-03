@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  LLM Roundhouse host controller for Windows.
+  Model Depot host controller for Windows.
 
 .DESCRIPTION
   start | stop | status | refresh | doctor | verify | install-shortcuts | open-ui | logs
@@ -25,11 +25,11 @@ $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location -LiteralPath $RepoRoot
 
 function Write-Step([string]$Message) {
-    Write-Host "[roundhouse] $Message"
+    Write-Host "[model-depot] $Message"
 }
 
 function Stop-WithError([string]$Message) {
-    Write-Host "[roundhouse] ERROR: $Message" -ForegroundColor Red
+    Write-Host "[model-depot] ERROR: $Message" -ForegroundColor Red
     exit 1
 }
 
@@ -391,7 +391,7 @@ function Test-Doctor {
 
     $foreign = @()
     try {
-        $foreign = @(& docker ps --format "{{.Names}}" 2>$null | Where-Object { $_ -and $_ -notmatch "llm-roundhouse" })
+        $foreign = @(& docker ps --format "{{.Names}}" 2>$null | Where-Object { $_ -and $_ -notmatch "model-depot" })
     } catch { }
     if ($foreign.Count -gt 0 -and $StopScope -ne "stack") {
         Write-Host "  [WARN] other containers are running and STOP_SCOPE=$StopScope" -ForegroundColor Yellow
@@ -508,10 +508,10 @@ function Install-Shortcuts {
         Write-Step "shortcut: $path"
     }
 
-    New-Shortcut "LLM Roundhouse - Start" "start"
-    New-Shortcut "LLM Roundhouse - Stop" "stop"
-    New-Shortcut "LLM Roundhouse - Status" "open-ui"
-    New-Shortcut "LLM Roundhouse - Refresh" "refresh"
+    New-Shortcut "Model Depot - Start" "start"
+    New-Shortcut "Model Depot - Stop" "stop"
+    New-Shortcut "Model Depot - Status" "open-ui"
+    New-Shortcut "Model Depot - Refresh" "refresh"
 }
 
 function Open-Ui {
@@ -535,6 +535,6 @@ try {
         "logs" { Show-Logs }
     }
 } catch {
-    Write-Host "[roundhouse] ERROR: $_" -ForegroundColor Red
+    Write-Host "[model-depot] ERROR: $_" -ForegroundColor Red
     exit 1
 }

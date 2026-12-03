@@ -1,4 +1,4 @@
-# Runbook агента — LLM Roundhouse
+# Runbook агента — Model Depot
 
 [English](AGENTS.md) | **Русский**
 

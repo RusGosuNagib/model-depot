@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bootstrap LLM Roundhouse on Linux.
+# Bootstrap Model Depot on Linux.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

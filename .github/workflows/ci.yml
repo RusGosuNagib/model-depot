@@ -67,7 +67,7 @@ jobs:
           docker compose --env-file .env.example -f compose.yaml -f compose.nvidia.yaml config >/dev/null
           docker compose --env-file .env.example -f compose.yaml -f compose.amd.yaml config >/dev/null
       - name: Build control image
-        run: docker build -t roundhouse-control core/scanner
+        run: docker build -t model-depot-control core/scanner
 
   powershell:
     runs-on: windows-latest
