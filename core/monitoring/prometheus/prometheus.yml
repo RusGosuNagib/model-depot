@@ -19,8 +19,10 @@ scrape_configs:
       - url: http://control:9095/prom_targets
         refresh_interval: 15s
 
-  # Model Depot inventory and Activity-derived metrics.
+  # Model Depot inventory, lifecycle and Activity-derived metrics. A short
+  # interval keeps hot/warm transitions visible within the acceptance window.
   - job_name: control
+    scrape_interval: 5s
     static_configs:
       - targets: ["control:9095"]
 

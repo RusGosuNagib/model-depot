@@ -56,12 +56,72 @@ requests by model/task/status, input/output/cache/reasoning tokens, total
 duration and average decode tok/s. Activity rows never contain prompt or
 completion text; that lives only in the optional capture database below.
 
+## Model lifecycle
+
+The control derives one observed state per model from llama-swap `/running`,
+the latest Activity row and `hot_window_seconds` (300 by default in
+`config/defaults.yaml`). The tracker runs every five seconds; no per-model timer
+survives a stop, so a late timeout cannot overwrite the next deployment.
+
+| State | Meaning |
+| --- | --- |
+| `cold` | configured but not loaded |
+| `loading` | llama-swap is starting the model |
+| `hot` | ready and used within `hot_window_seconds`, or newly ready |
+| `warm` | ready, idle longer than the hot window, still inside TTL |
+| `unloading` | llama-swap is stopping the model |
+| `failed` | the last load/request failed; `last_error` has the reason |
+| `unavailable` | the engine is down or the model verdict is `too_big`/`error` |
+
+`GET /state` returns the current states, `state_since` and `last_error`:
+
+```json
+{
+  "generated_at": "2026-12-03T12:00:00+00:00",
+  "engine_reachable": true,
+  "hot_window_seconds": 300,
+  "models": [
+    {
+      "id": "qwen3-14b",
+      "state": "hot",
+      "state_since": "2026-12-03T11:58:10Z",
+      "last_error": "",
+      "ready_since": "2026-12-03T11:57:12Z",
+      "last_activity": "2026-12-03T11:58:10Z",
+      "last_activity_unix": 1790001490,
+      "last_activity_id": 42
+    }
+  ]
+}
+```
+
+`/inventory` carries the same `state`, `state_since`, `last_error` and
+`last_activity` fields. The control dashboard shows the state, transition time
+and last error. State is also persisted in `config/data/state.json`, so a
+`failed` reason survives a restart until a later successful load or request
+clears it.
+
+The Prometheus `control` job now scrapes every five seconds, so a request
+appears as `hot` within the acceptance window:
+
+- `llm_model_state{model,state} 1`
+- `llm_model_last_activity_timestamp_seconds{model}`
+- the existing `llm_model_loaded` is 1 for `hot` and `warm`.
+
+The Grafana overview includes a **Model state timeline** panel.
+
+Dynamic state is not written into the generated llama-swap config:
+`/v1/models` is served by llama-swap and only reports its own loaded/unloaded
+status. Rewriting the config on every state change would make llama-swap reload
+and could disturb a running model, so agents should read `/state` or the control
+metrics.
+
 ## Dashboards
 
 `core/monitoring/grafana/dashboards/overview.json` is provisioned
 automatically. It covers loaded/runnable models, GPU memory, GPU utilization and
-temperature, requests per second, decode tok/s, average duration, inventory and
-llama-swap logs.
+temperature, requests per second, decode tok/s, average duration, inventory,
+model state transitions and llama-swap logs.
 
 Add more dashboards by dropping JSON files into the same directory; Grafana
 reloads them every 30 seconds.
@@ -135,7 +195,8 @@ it and Alloy ships it to Loki. There are no human-readable control lines.
   `model`, `request_id`, `code`, `duration_ms`, `verdict`, `reason_code`.
 - `op` is `startup`, `scan`, `scan.model`, `serve`, `http`, `capture_prune`,
   or a warning/failure such as `capture_disabled`, `scan_failed`,
-  `gguf_unreadable`, `config_read_failed`, `activity_read_failed`.
+  `gguf_unreadable`, `config_read_failed`, `activity_read_failed`,
+  `state_read_failed`, `state_write_failed`, `state_failed`.
 - Every HTTP request logs `op: http` with `path`, `status`, `duration_ms` and
   `request_id`. The request ID comes from `X-Request-ID` or is generated; the
   same value is returned in the response header.

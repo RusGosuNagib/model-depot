@@ -77,11 +77,13 @@
 - `core/scanner/scan.py` — единственная точка входа Python. `--once` сканирует
   и рендерит; `--serve` сначала сканирует, затем отдаёт `/healthz`, `/readyz`,
   KServe-алиасы `/v2/health/{live,ready}` и `/v2/models/<id>/ready`, `/metrics`,
-  `/inventory`, `/preflight/<id>` и `/`. Контейнер control запускает его с
-  `--serve --interval 60`.
+  `/inventory`, `/state`, `/preflight/<id>` и `/`. Контейнер control запускает
+  его с `--serve --interval 60`.
 - `core/scanner/health.py` — проверки liveness/readiness с таймаутами 2 с и
   кешем на 2 с. `core/scanner/logutil.py` — однострочные JSON-логи с
-  редактированием секретов и request ID.
+  редактированием секретов и request ID. `core/scanner/lifecycle.py` —
+  наблюдаемые состояния `cold`…`unavailable` из `/running`, Activity и TTL,
+  сохраняются в `/data/state.json`.
 - `core/scanner/fit.py` — расчёт fit плюс `ctx_min`/`ctx_max`, `need_bytes_*`,
   `budget_bytes`, стабильный `reason_code` и упорядоченные `strategies`
   (`gpu` → `hybrid` → `cpu`).
@@ -106,7 +108,7 @@ python3 -m unittest discover -s core/scanner/tests -t core/scanner -v
 cd core/scanner && python3 -m unittest tests.test_fit.FitTests.test_fits_gpu -v
 python3 -m py_compile core/scanner/scan.py core/scanner/fit.py \
   core/scanner/preflight.py core/scanner/gguf_meta.py \
-  core/scanner/health.py core/scanner/logutil.py
+  core/scanner/health.py core/scanner/logutil.py core/scanner/lifecycle.py
 bash -n platforms/linux/*.sh
 shellcheck platforms/linux/*.sh          # CI ставит shellcheck
 ```
@@ -134,6 +136,11 @@ shellcheck platforms/linux/*.sh          # CI ставит shellcheck
   ответит.
 - Сканер опрашивает каталог раз в 60 секунд, потому что inotify не проходит
   через Docker bind mounts на Windows. Не заменяй опрос файловым watcher'ом.
+- Control также обновляет состояние жизненного цикла каждые 5 секунд из
+  `/running`, последней строки Activity и TTL. Он пишет `/data/state.json`
+  только при переходе (или новой строке Activity). `hot_window_seconds` (по
+  умолчанию 300) отделяет `hot` от `warm`; `failed` сбрасывает только успешная
+  загрузка или запрос.
 - `verify` сначала вызывает `/preflight/<id>`, затем холодные старты, свопы и
   проверку выгрузки. Строже: `-Swaps 10` (Windows), `SWAPS=10 ... verify`
   (Linux).
@@ -238,6 +245,10 @@ Suggestions выводятся из fit; ничего не загружаетс�
   `too_big`/`error`.
 - **Медленный холодный старт:** смотри раздел про NTFS bind mounts в
   `docs/TROUBLESHOOTING.ru.md`.
+- **Модель в состоянии `failed` или `unavailable`:** смотри `last_error` в
+  `curl http://HOST:9095/state`. `engine_unavailable` значит, что движок лежит;
+  `reason_code` fit значит, что модель не влезает; любой другой текст — ошибка
+  последней загрузки/запроса. Успешная загрузка или запрос сбрасывает `failed`.
 - **`/readyz` отдаёт 503:** смотри `code` и проблемные `checks`
   (`curl http://HOST:9095/readyz`). `config_missing`/`inventory_missing` —
   скан ещё не закончился, `auth_missing` — пустой `API_KEY`,

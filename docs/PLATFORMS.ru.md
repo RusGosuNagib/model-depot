@@ -32,6 +32,7 @@ config/defaults.yaml   политика в git
 MODELS_DIR/<id>/overrides.yaml   факты модели (gitignored)
 config/resources.json  runtime-снимок, пишет серверный скрипт
 config/llama-swap.yaml генерирует сканер (gitignored)
+config/data/state.json состояние жизненного цикла и последние ошибки (gitignored)
 ```
 
 Приоритет: `overrides.yaml` > `.env` > `defaults.yaml` > встроенные значения.

@@ -241,6 +241,33 @@ class ScanTests(unittest.TestCase):
             sqlite3.connect(empty).close()
             self.assertEqual(scan.prune_captures(empty, 24), 0)
 
+    def test_activity_latest_returns_newest_row_per_model(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "metrics.db"
+            con = sqlite3.connect(path)
+            con.execute(
+                "CREATE TABLE activity (id INTEGER PRIMARY KEY, model_id TEXT NOT NULL,"
+                " ts_created INTEGER NOT NULL, resp_status_code INTEGER NOT NULL,"
+                " error_msg TEXT NOT NULL)"
+            )
+            con.executemany(
+                "INSERT INTO activity VALUES (?, ?, ?, ?, ?)",
+                [
+                    (1, "a", 100, 200, ""),
+                    (2, "a", 200, 503, "starting a failed"),
+                    (3, "b", 150, 200, ""),
+                ],
+            )
+            con.commit()
+            con.close()
+
+            latest = scan.ActivityMetrics(str(path)).latest()
+
+            self.assertEqual(latest["a"]["id"], 2)
+            self.assertEqual(latest["a"]["status"], 503)
+            self.assertIn("starting a failed", latest["a"]["error"])
+            self.assertEqual(latest["b"]["id"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

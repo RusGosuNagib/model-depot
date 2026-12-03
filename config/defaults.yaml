@@ -23,6 +23,10 @@ gpu_overhead_bytes: 536870912        # 512 MiB
 # on Windows, so polling is deliberate.
 scan_interval_seconds: 60
 
+# A ready model counts as hot for this long after it became ready or served its
+# last request. It becomes warm afterwards and cold when TTL unloads it.
+hot_window_seconds: 300
+
 # CPU threads for device: cpu. "auto" uses the container's CPU count.
 threads: auto
 

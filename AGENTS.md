@@ -73,11 +73,12 @@ A guide that is not listed here still keeps its `*.ru.md` sibling in sync.
 - `core/scanner/scan.py` — the only Python entrypoint. `--once` scans and
   renders; `--serve` scans once, then serves `/healthz`, `/readyz`, the KServe
   aliases `/v2/health/{live,ready}` and `/v2/models/<id>/ready`, `/metrics`,
-  `/inventory`, `/preflight/<id>` and `/`. The control container runs
+  `/inventory`, `/state`, `/preflight/<id>` and `/`. The control container runs
   `--serve --interval 60`.
 - `core/scanner/health.py` — liveness/readiness checks with 2s timeouts and a
   2s cache. `core/scanner/logutil.py` — one-line JSON logs with redaction and
-  request IDs.
+  request IDs. `core/scanner/lifecycle.py` — observed `cold`…`unavailable`
+  states from `/running`, Activity and TTL, persisted in `/data/state.json`.
 - `core/scanner/fit.py` — memory fit plus `ctx_min`/`ctx_max`,
   `need_bytes_*`, `budget_bytes`, stable `reason_code` and ordered
   `strategies` (`gpu` → `hybrid` → `cpu`).
@@ -102,7 +103,7 @@ python3 -m unittest discover -s core/scanner/tests -t core/scanner -v
 cd core/scanner && python3 -m unittest tests.test_fit.FitTests.test_fits_gpu -v
 python3 -m py_compile core/scanner/scan.py core/scanner/fit.py \
   core/scanner/preflight.py core/scanner/gguf_meta.py \
-  core/scanner/health.py core/scanner/logutil.py
+  core/scanner/health.py core/scanner/logutil.py core/scanner/lifecycle.py
 bash -n platforms/linux/*.sh
 shellcheck platforms/linux/*.sh          # CI installs shellcheck
 ```
@@ -127,6 +128,10 @@ There is no Python formatter or linter config; do not invent one.
   `/readyz` reports `engine_unavailable` until it answers.
 - The scanner polls every 60s because inotify does not cross Docker bind mounts
   on Windows. Do not replace polling with a filesystem watcher.
+- The control also refreshes lifecycle state every 5s from `/running`, the
+  latest Activity row and TTL. It writes `/data/state.json` only on a transition
+  (or a new Activity row). `hot_window_seconds` (default 300) separates `hot`
+  from `warm`; only a successful load/request clears `failed`.
 - `verify` calls `/preflight/<id>` first, then cold starts, swaps and the unload
   check. Stricter runs: `-Swaps 10` (Windows), `SWAPS=10 ... verify` (Linux).
 
@@ -232,6 +237,10 @@ Run `verify`. It must report:
   `engine_unavailable` means llama-swap is down. The compose healthcheck gate
   uses `/healthz` on purpose: `/readyz` probes llama-swap, so gating llama-swap
   on it would deadlock start-up.
+- **A model is `failed` or `unavailable`:** read `last_error` in
+  `curl http://HOST:9095/state`. `engine_unavailable` means the engine is down;
+  a fit `reason_code` means the model does not fit; any other text is the last
+  load/request error. A successful load or request clears `failed`.
 
 ## Do not
 
