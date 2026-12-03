@@ -52,10 +52,13 @@ See [docs/PLATFORMS.md](docs/PLATFORMS.md).
 ## Quick start (Windows 11)
 
 ```powershell
-git clone <repo>
+git clone https://github.com/RusGosuNagib/model-depot.git
 cd model-depot
 .\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models -InstallHostExporter
 ```
+
+Full step-by-step guide, including Docker memory and OpenCode:
+[docs/INSTALL.md](docs/INSTALL.md).
 
 `bootstrap.ps1` installs WSL2 and Docker Desktop if they are missing, verifies
 GPU passthrough, resolves the image digest, generates `.env`, starts the stack,
@@ -75,10 +78,12 @@ Run `.\platforms\windows\server.ps1 refresh`, or wait for the scanner. Check
 ## Quick start (Linux)
 
 ```bash
-git clone <repo>
+git clone https://github.com/RusGosuNagib/model-depot.git
 cd model-depot
 ./platforms/linux/bootstrap.sh --models-dir /srv/models
 ```
+
+Full guide for all platforms: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Commands
 
@@ -166,6 +171,7 @@ See [docs/BACKLOG.md](docs/BACKLOG.md) for the full design notes.
 
 ## Documentation
 
+- [docs/INSTALL.md](docs/INSTALL.md) — installation guide for Windows, Linux and macOS.
 - [docs/PLATFORMS.md](docs/PLATFORMS.md) — platform matrix and host adapters.
 - [docs/ADDING-A-MODEL.md](docs/ADDING-A-MODEL.md) — directory layout, overrides.
 - [docs/MONITORING.md](docs/MONITORING.md) — Prometheus, Grafana, Loki, per-model metrics.

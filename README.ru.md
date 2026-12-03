@@ -54,10 +54,13 @@
 ## Быстрый старт (Windows 11)
 
 ```powershell
-git clone <repo>
+git clone https://github.com/RusGosuNagib/model-depot.git
 cd model-depot
 .\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models -InstallHostExporter
 ```
+
+Пошаговый гайд, включая память Docker и OpenCode:
+[docs/INSTALL.ru.md](docs/INSTALL.ru.md).
 
 `bootstrap.ps1` ставит WSL2 и Docker Desktop, если их нет, проверяет проброс
 GPU, пинит образ по digest, создаёт `.env`, поднимает стек и делает ярлыки на
@@ -77,10 +80,12 @@ D:\llm\models\qwen3-14b\Qwen3-14B-Q4_K_M.gguf
 ## Быстрый старт (Linux)
 
 ```bash
-git clone <repo>
+git clone https://github.com/RusGosuNagib/model-depot.git
 cd model-depot
 ./platforms/linux/bootstrap.sh --models-dir /srv/models
 ```
+
+Полный гайд по всем платформам: [docs/INSTALL.ru.md](docs/INSTALL.ru.md).
 
 ## Команды
 
@@ -168,6 +173,7 @@ docs/          матрица платформ, гайд по моделям, tr
 
 ## Документация
 
+- [docs/INSTALL.ru.md](docs/INSTALL.ru.md) — гайд по установке для Windows, Linux и macOS.
 - [docs/PLATFORMS.ru.md](docs/PLATFORMS.ru.md) — матрица платформ и адаптеры хоста.
 - [docs/ADDING-A-MODEL.ru.md](docs/ADDING-A-MODEL.ru.md) — структура папок и overrides.
 - [docs/MONITORING.ru.md](docs/MONITORING.ru.md) — Prometheus, Grafana, Loki, per-model метрики.

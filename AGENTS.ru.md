@@ -49,6 +49,7 @@
 | `docs/MONITORING.md` | `docs/MONITORING.ru.md` |
 | `docs/TROUBLESHOOTING.md` | `docs/TROUBLESHOOTING.ru.md` |
 | `docs/BACKLOG.md` | `docs/BACKLOG.ru.md` |
+| `docs/INSTALL.md` | `docs/INSTALL.ru.md` |
 | `platforms/macos/README.md` | `platforms/macos/README.ru.md` |
 
 После правки обоих файлов:

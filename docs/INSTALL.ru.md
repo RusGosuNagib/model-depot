@@ -1,0 +1,259 @@
+# Установка Model Depot
+
+[English](INSTALL.md) | **Русский**
+
+Этот гайд проводит чистую машину до работающего депо моделей. Эталонный путь —
+Windows 11 с NVIDIA; Linux и macOS разобраны в конце.
+
+## Требования
+
+- Windows 11 build 22000 или новее, права администратора.
+- Свежий NVIDIA-драйвер с поддержкой WSL2.
+- Виртуализация включена в BIOS/UEFI.
+- Интернет и доступ к приватному репозиторию.
+- Свободное место под модели (например, `D:\llm\models`).
+- Машина должна оставаться залогиненной: Docker Desktop работает в сессии
+  пользователя.
+
+Если установку выполняет агент, человек должен подтвердить первый UAC-запрос и
+не давать пользовательской сессии завершиться.
+
+## Получить репозиторий
+
+Репозиторий приватный. Через GitHub CLI:
+
+```powershell
+winget install --id GitHub.cli -e --accept-package-agreements --accept-source-agreements
+gh auth login
+gh repo clone RusGosuNagib/model-depot
+cd model-depot
+```
+
+Без `gh` — через Git Credential Manager или fine-grained токен только на чтение:
+
+```powershell
+git clone https://github.com/RusGosuNagib/model-depot.git
+cd model-depot
+```
+
+## Windows 11: bootstrap
+
+Запусти из PowerShell. Скрипт сам запросит повышение прав через UAC.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models -InstallHostExporter
+```
+
+Bootstrap выполняет шаги:
+
+1. Проверяет Windows 11, виртуализацию, RAM, диск и сеть.
+2. Ставит WSL2 и Docker Desktop, если их нет.
+3. Проверяет проброс GPU внутри контейнера.
+4. Выбирает образ llama-swap под GPU и драйвер, затем пинит его по digest.
+5. Генерирует `.env` с `API_KEY` и паролем Grafana.
+6. Добавляет правило фаервола для API-порта.
+7. Ставит `windows_exporter` для метрик хоста, если передан
+   `-InstallHostExporter`.
+8. Собирает control-образ, рендерит первый конфиг, поднимает стек и создаёт
+   ярлыки на рабочем столе.
+
+Может потребоваться перезагрузка. Скрипт регистрирует scheduled task
+`Model-Depot-Bootstrap` и продолжает после входа. Если продолжения не было —
+запусти ту же команду ещё раз.
+
+## После перезагрузки
+
+Войди, дождись запуска Docker Desktop и проверь:
+
+```powershell
+.\platforms\windows\server.ps1 doctor
+```
+
+`doctor` должен сообщить о Docker, GPU, портах и конфигурации без фатальных
+ошибок.
+
+## Память Docker Desktop
+
+Контейнер моделей и стек мониторинга живут в Docker/WSL-виртуалке. Если она
+слишком мала, CPU-модели не загрузятся, даже когда на хосте есть RAM.
+
+Выстави **Docker Desktop -> Settings -> Resources -> Advanced** примерно 80%
+RAM хоста (для 32 ГБ это 24–25 ГБ), затем перезапусти стек:
+
+```powershell
+.\platforms\windows\server.ps1 stop
+.\platforms\windows\server.ps1 start
+```
+
+`bootstrap.ps1 -ConfigureMemory` умеет пытаться поменять настройку
+автоматически, но это экспериментально; ручной путь надёжнее.
+
+## Добавить модели
+
+Одна модель — одна папка:
+
+```text
+D:\llm\models\
+  qwen3-14b\
+    Qwen3-14B-Q4_K_M.gguf
+    overrides.yaml
+  inkling-2-mini\
+    Inkling-2-mini-IQ2_XXS.gguf
+```
+
+Найди GGUF, который уже скачал LM Studio:
+
+```powershell
+Get-ChildItem "$env:USERPROFILE\.lmstudio\models" -Recurse -Filter *.gguf
+Get-ChildItem "$env:USERPROFILE\.cache\lm-studio\models" -Recurse -Filter *.gguf
+```
+
+Скопируй файл или сделай hardlink, если источник и `D:` на одном томе. Между
+разными томами hardlink не работает.
+
+Для модели с tool calling, например Qwen3-14B, добавь `overrides.yaml`:
+
+```powershell
+@"
+tools: true
+context: 16384
+"@ | Set-Content D:\llm\models\qwen3-14b\overrides.yaml
+```
+
+Сканер также опрашивает папку каждые 60 секунд. Чтобы обновить немедленно:
+
+```powershell
+.\platforms\windows\server.ps1 refresh
+```
+
+Проверь `http://localhost:8080/v1/models` и `http://localhost:8080/ui`.
+
+## Приёмка
+
+```powershell
+.\platforms\windows\server.ps1 verify
+```
+
+Для более строгой проверки:
+
+```powershell
+.\platforms\windows\server.ps1 verify -Swaps 10
+```
+
+Первый холодный старт может занять 30–90 секунд на модель. Модели с вердиктом
+`too_big` не появляются в `/v1/models`; причину смотри в
+`config/inventory.json`.
+
+## Подключить OpenCode
+
+Узнай IP сервера через `ipconfig` (IPv4-адрес). Прочитай API-ключ на сервере:
+
+```powershell
+Get-Content .env | Select-String '^API_KEY='
+```
+
+Направь провайдер OpenCode на сервер и перечисли ID из `/v1/models`:
+
+```jsonc
+{
+  "providers": {
+    "model-depot": {
+      "name": "Model Depot",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "env": ["MODEL_DEPOT_API_KEY"],
+      "settings": {
+        "baseURL": "http://192.168.1.50:8080/v1",
+        "headerTimeout": 900000,
+        "chunkTimeout": false
+      },
+      "models": {
+        "qwen3-14b": { "name": "Qwen3 14B" },
+        "inkling-2-mini": { "name": "Inkling 2 mini" }
+      }
+    }
+  }
+}
+```
+
+На ноутбуке задай ключ и проверь эндпоинт:
+
+```bash
+export MODEL_DEPOT_API_KEY="..."
+curl http://192.168.1.50:8080/v1/models -H "Authorization: Bearer $MODEL_DEPOT_API_KEY"
+```
+
+Если запрос не проходит, проверь сетевой профиль Windows. Bootstrap создаёт
+правило фаервола для профиля Private; сеть Public его блокирует.
+
+## Пуск и остановка
+
+Ярлыки на рабочем столе:
+
+- **Model Depot — Start**
+- **Model Depot — Stop**
+- **Model Depot — Status**
+- **Model Depot — Refresh**
+
+Ручные команды:
+
+```powershell
+.\platforms\windows\server.ps1 start
+.\platforms\windows\server.ps1 stop
+.\platforms\windows\server.ps1 status
+```
+
+`STOP_SCOPE` по умолчанию `stack`: останавливается только этот compose-проект.
+Ставь `docker` или `all` только на выделенной машине; эти режимы гасят Docker
+Desktop и WSL, что может задеть другие проекты.
+
+## Мониторинг
+
+- `http://<server>:8080/ui` — модели, логи и playground llama-swap.
+- `http://localhost:3000` на сервере — Grafana; пароль в `.env`.
+- `http://localhost:9090` на сервере — Prometheus.
+
+Bootstrap открывает в фаерволе только API-порт. Для удалённой Grafana добавь
+правило осознанно или используй Tailscale/VPN.
+
+## Решение проблем
+
+Начни с `doctor` и логов контейнеров:
+
+```powershell
+.\platforms\windows\server.ps1 doctor
+docker compose logs control llama-swap
+```
+
+Если GPU не виден, проверь драйвер, WSL2-бэкенд Docker Desktop и сам контейнер:
+
+```powershell
+docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
+```
+
+- **PowerShell блокирует скрипт:** запускай через `powershell -ExecutionPolicy
+  Bypass -File ...`.
+- **Приватный репозиторий не клонируется:** выполни `gh auth login` или
+  используй токен.
+- **Модель слишком большая:** уменьши `context`, поставь `device: cpu` или
+  возьми меньший квант.
+- **Мало памяти Docker:** смотри раздел про Docker Desktop выше.
+- **OpenCode не подключается:** проверь IP, API-ключ и профиль фаервола.
+
+## Linux
+
+Нужны Docker Engine и NVIDIA container toolkit. Затем:
+
+```bash
+git clone https://github.com/RusGosuNagib/model-depot.git
+cd model-depot
+./platforms/linux/bootstrap.sh --models-dir /srv/models --install-exporter
+```
+
+`server.sh` предоставляет те же команды `start`, `stop`, `status`, `refresh`,
+`doctor` и `verify`. `server.sh install-service` добавляет systemd-юнит.
+
+## macOS
+
+macOS запускает сервер моделей нативно через Metal; Docker используется только
+для мониторинга. Этот путь экспериментальный. Смотри
+[platforms/macos/README.ru.md](../platforms/macos/README.ru.md).

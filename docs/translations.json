@@ -4,12 +4,12 @@
     {
       "source": "README.md",
       "translation": "README.ru.md",
-      "source_sha256": "5b11c0c935cdd25da0512c0103351ea399d32caf8ead2c1b0b858c506ec5d26a"
+      "source_sha256": "4cb27ab128c56e3b7ae1fdeb57d31fc815210e8ed29315a46efcfa3c933d6c18"
     },
     {
       "source": "AGENTS.md",
       "translation": "AGENTS.ru.md",
-      "source_sha256": "8dac3cb1aae8abc8c2a7e960b195d7b581a1eda494ef6d3f01824adf18e74e72"
+      "source_sha256": "762962ca5eadce08121f802f03e86d94c7101529dac03dd92975abe25b7bb6ac"
     },
     {
       "source": "docs/PLATFORMS.md",
@@ -35,6 +35,11 @@
       "source": "docs/BACKLOG.md",
       "translation": "docs/BACKLOG.ru.md",
       "source_sha256": "7fe8f62daea49081bcd521477020e5ed458f6971b92063e6e524d0d2067de6cf"
+    },
+    {
+      "source": "docs/INSTALL.md",
+      "translation": "docs/INSTALL.ru.md",
+      "source_sha256": "d65b0c7f2553eeb22af826721e050b39dee8f0675034dcc2c03087747ef7737e"
     },
     {
       "source": "platforms/macos/README.md",
