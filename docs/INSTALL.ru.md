@@ -245,6 +245,26 @@ curl http://192.168.1.50:8080/v1/models -H "Authorization: Bearer $MODEL_DEPOT_A
 Ставь `docker` или `all` только на выделенной машине; эти режимы гасят Docker
 Desktop и WSL, что может задеть другие проекты.
 
+Чтобы освободить RAM/CPU для игр или другой нагрузки, останови всё осознанно:
+
+```powershell
+.\platforms\windows\server.ps1 stop-all -Force
+```
+
+`stop-all` останавливает compose-стек, Docker Desktop, WSL и
+`windows_exporter` (StartupType становится `Manual`). Это затрагивает другие
+Docker/WSL-проекты, поэтому нужен явный `-Force`. Вернуть:
+
+```powershell
+docker desktop start
+.\platforms\windows\server.ps1 start
+Start-Service windows_exporter
+Set-Service windows_exporter -StartupType Automatic
+```
+
+У `wslservice` остаётся `StartupType=Automatic`; после reboot Windows может
+поднять его снова, но по сравнению с WSL VM он почти не потребляет ресурсы.
+
 ## Мониторинг
 
 - `http://<server>:8080/ui` — модели, логи и playground llama-swap.

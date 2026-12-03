@@ -11,7 +11,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("start", "stop", "status", "refresh", "doctor", "verify", "preflight", "install-shortcuts", "open-ui", "logs")]
+    [ValidateSet("start", "stop", "stop-all", "status", "refresh", "doctor", "verify", "preflight", "install-shortcuts", "open-ui", "logs")]
     [string]$Command = "status",
 
     [Parameter(Position = 1)]
@@ -21,7 +21,8 @@ param(
     [switch]$WithoutMonitoring,
     [int]$Swaps = 3,
     [switch]$Quick,
-    [switch]$Json
+    [switch]$Json,
+    [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
@@ -302,9 +303,38 @@ function Start-Stack {
     exit 0
 }
 
+function Test-ModelDepotPorts {
+    $ports = @(8080, 9095, 3000, 9090, 3100, 9182, 8081)
+    try {
+        $listeners = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
+            Where-Object { $ports -contains [int]$_.LocalPort })
+    } catch {
+        Write-Step "port check unavailable: $_"
+        return $true
+    }
+    if ($listeners.Count -eq 0) {
+        Write-Step "no Model Depot ports are listening"
+        return $true
+    }
+    $listening = ($listeners | ForEach-Object { [int]$_.LocalPort } | Sort-Object -Unique) -join ", "
+    Write-Step "WARN: ports still listening: $listening"
+    return $false
+}
+
 function Stop-Stack {
+    $composeFailed = $false
     if (Test-Path -LiteralPath (Join-Path $RepoRoot ".env")) {
-        try { Invoke-Compose -Arguments @("down", "--remove-orphans") } catch { Write-Step "compose down: $_" }
+        & docker info *> $null
+        if ($LASTEXITCODE -eq 0) {
+            try {
+                Invoke-Compose -Arguments @("down", "--remove-orphans")
+            } catch {
+                Write-Step "compose down: $_"
+                $composeFailed = $true
+            }
+        } else {
+            Write-Step "Docker is not running; compose stack is already stopped"
+        }
     }
 
     if ($StopScope -in @("docker", "all")) {
@@ -321,6 +351,42 @@ function Stop-Stack {
     }
 
     Write-Step "stopped (scope: $StopScope)"
+    Test-ModelDepotPorts | Out-Null
+    return (-not $composeFailed)
+}
+
+function Stop-All {
+    if (-not $Force) {
+        Stop-WithError "stop-all stops Docker Desktop and WSL, including other projects. Rerun with -Force if that is intended."
+    }
+
+    $stackOk = Stop-Stack
+
+    Write-Step "stopping Docker Desktop"
+    & docker desktop stop *> $null
+    if ($LASTEXITCODE -ne 0) {
+        Get-Process -Name "Docker Desktop" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    }
+
+    Write-Step "shutting down WSL"
+    & wsl --shutdown *> $null
+
+    $exporter = Get-Service -Name "windows_exporter" -ErrorAction SilentlyContinue
+    if ($exporter) {
+        try {
+            if ($exporter.Status -ne "Stopped") {
+                Stop-Service -Name "windows_exporter" -Force -ErrorAction Stop
+            }
+            Set-Service -Name "windows_exporter" -StartupType Manual -ErrorAction Stop
+            Write-Step "windows_exporter stopped; StartupType=Manual"
+        } catch {
+            Write-Step "windows_exporter not stopped (admin required): $_"
+        }
+    }
+
+    Write-Step "stopped everything: stack, Docker Desktop, WSL; windows_exporter is Manual"
+    Test-ModelDepotPorts | Out-Null
+    return $stackOk
 }
 
 function Show-Status {
@@ -653,7 +719,8 @@ function Show-Logs {
 try {
     switch ($Command) {
         "start" { Start-Stack }
-        "stop" { Stop-Stack }
+        "stop" { if (Stop-Stack) { exit 0 } else { exit 1 } }
+        "stop-all" { if (Stop-All) { exit 0 } else { exit 1 } }
         "status" { Ensure-Docker; Show-Status }
         "refresh" { Update-ResourcesAndScan }
         "doctor" { Test-Doctor }
