@@ -97,6 +97,7 @@ Windows (`platforms/windows/server.ps1`) and Linux
 | `status` | containers, loaded model, links |
 | `refresh` | rescan models, refresh resource snapshot |
 | `doctor` | preflight checks with actionable errors |
+| `preflight <id>` | check one model without loading it; exit 2 on refusal |
 | `verify` | acceptance tests: models, cold start, swaps, memory |
 | `install-shortcuts` | desktop shortcuts (Windows/Linux) |
 

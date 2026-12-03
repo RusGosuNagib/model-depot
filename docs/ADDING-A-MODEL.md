@@ -77,6 +77,47 @@ larger than the chosen `context`; it is `0` when nothing fits. `reason_code`
 uses stable values such as `fits_vram`, `fits_ram_only`, `forced_cpu`,
 `insufficient_memory` and `no_accelerator`.
 
+## Preflight
+
+Check one model without loading it:
+
+```powershell
+.\platforms\windows\server.ps1 preflight qwen3-14b -Json
+```
+
+```bash
+./platforms/linux/server.sh preflight qwen3-14b --json
+```
+
+Exit code 0 means ok, 2 means refused, 1 means the control service is
+unreachable. The same object is at `GET /preflight/<id>` on the control port.
+Nothing is loaded or unloaded.
+
+```json
+{
+  "model": "qwen3-14b",
+  "ok": false,
+  "code": "vram_insufficient",
+  "message": "needs 12.44 GiB at 4096 tokens; VRAM budget 11.25 GiB and RAM budget 30.0 GiB",
+  "details": {
+    "device": "too_big",
+    "context": 4096,
+    "ctx_min": 4096,
+    "ctx_max": 0,
+    "need_bytes": 13358000000,
+    "budget_bytes": 0,
+    "reason_code": "insufficient_memory",
+    "vram_budget_bytes": 12079595520,
+    "ram_budget_bytes": 32212254720
+  },
+  "suggestions": ["kv_cache: q4_0", "device: cpu"]
+}
+```
+
+Codes: `ok`, `model_missing`, `gguf_invalid`, `vram_insufficient`,
+`ram_insufficient`, `engine_unavailable`. `verify` calls preflight before its
+cold-start loop and skips models that are refused.
+
 ## Refresh and verify
 
 ```bash

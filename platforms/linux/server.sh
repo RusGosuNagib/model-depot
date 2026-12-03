@@ -270,6 +270,45 @@ doctor() {
   echo "doctor: no fatal issues"
 }
 
+preflight() {
+  local model_id="${1:-}"
+  local as_json="${2:-}"
+  [[ -n "$model_id" ]] || die "usage: $0 preflight <model-id> [--json]"
+  python3 - "$LLAMA_SWAP_PORT" "$API_KEY" "$model_id" "$as_json" <<'PY'
+import json
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+port, api_key, model_id, as_json = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+base = f"http://localhost:{port}"
+headers = {}
+if api_key:
+    headers["Authorization"] = f"Bearer {api_key}"
+url = base + "/preflight/" + urllib.parse.quote(model_id, safe="")
+try:
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(request, timeout=30) as response:
+        data = json.load(response)
+except urllib.error.HTTPError as exc:
+    data = json.loads(exc.read().decode())
+except Exception as exc:
+    print(f"preflight failed: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+if as_json == "--json":
+    print(json.dumps(data, indent=2, ensure_ascii=False))
+elif data.get("ok"):
+    print(f"  [ok] {data.get('model')}: {data.get('message')}")
+else:
+    print(f"  [FAIL] {data.get('model')}: {data.get('code')} - {data.get('message')}")
+    for tip in data.get("suggestions") or []:
+        print(f"         try: {tip}")
+sys.exit(0 if data.get("ok") else 2)
+PY
+}
+
 verify() {
   command -v python3 >/dev/null 2>&1 || die "python3 is required for verify"
 
@@ -278,6 +317,7 @@ import json
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 port, api_key, swaps = sys.argv[1], sys.argv[2], int(sys.argv[3])
@@ -305,6 +345,33 @@ if not ids:
     sys.exit(1)
 
 failed = 0
+print("[model-depot] preflight")
+checked = []
+for model_id in ids:
+    path = "/preflight/" + urllib.parse.quote(model_id, safe="")
+    try:
+        preflight = call("GET", path, timeout=30)
+    except urllib.error.HTTPError as exc:
+        try:
+            preflight = json.loads(exc.read().decode())
+        except Exception:
+            preflight = {"ok": False, "code": "preflight_error", "message": str(exc)}
+    except Exception as exc:
+        print(f"  [WARN] {model_id}: preflight unavailable: {exc}")
+        checked.append(model_id)
+        continue
+    if not preflight.get("ok"):
+        failed += 1
+        print(f"  [FAIL] {model_id}: {preflight.get('code')} - {preflight.get('message')}")
+        continue
+    checked.append(model_id)
+
+ids = checked
+if not ids:
+    print("  [FAIL] preflight rejected every model")
+    sys.exit(1)
+print(f"[model-depot] models: {len(ids)}")
+
 for model_id in ids:
     started = time.time()
     try:
@@ -427,10 +494,11 @@ case "$command" in
   status) ensure_docker; show_status ;;
   refresh) refresh ;;
   doctor) doctor ;;
+  preflight) preflight "${2:-}" "${3:-}" ;;
   verify) verify ;;
   shortcuts) shortcuts ;;
   open-ui) open_ui ;;
   logs) compose logs --tail 200 -f llama-swap control ;;
   install-service) install_service ;;
-  *) die "usage: $0 {start|stop|status|refresh|doctor|verify|shortcuts|open-ui|logs|install-service}" ;;
+  *) die "usage: $0 {start|stop|status|refresh|doctor|preflight|verify|shortcuts|open-ui|logs|install-service}" ;;
 esac

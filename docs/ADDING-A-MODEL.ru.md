@@ -76,6 +76,47 @@ control-дашборде.
 `0`. `reason_code` использует стабильные значения: `fits_vram`,
 `fits_ram_only`, `forced_cpu`, `insufficient_memory`, `no_accelerator`.
 
+## Preflight
+
+Проверить одну модель, не загружая её:
+
+```powershell
+.\platforms\windows\server.ps1 preflight qwen3-14b -Json
+```
+
+```bash
+./platforms/linux/server.sh preflight qwen3-14b --json
+```
+
+Код выхода 0 — ok, 2 — отказ, 1 — control-сервис недоступен. Тот же объект
+отдаёт `GET /preflight/<id>` на порту control. Ничего не загружается и не
+выгружается.
+
+```json
+{
+  "model": "qwen3-14b",
+  "ok": false,
+  "code": "vram_insufficient",
+  "message": "needs 12.44 GiB at 4096 tokens; VRAM budget 11.25 GiB and RAM budget 30.0 GiB",
+  "details": {
+    "device": "too_big",
+    "context": 4096,
+    "ctx_min": 4096,
+    "ctx_max": 0,
+    "need_bytes": 13358000000,
+    "budget_bytes": 0,
+    "reason_code": "insufficient_memory",
+    "vram_budget_bytes": 12079595520,
+    "ram_budget_bytes": 32212254720
+  },
+  "suggestions": ["kv_cache: q4_0", "device: cpu"]
+}
+```
+
+Коды: `ok`, `model_missing`, `gguf_invalid`, `vram_insufficient`,
+`ram_insufficient`, `engine_unavailable`. `verify` вызывает preflight перед
+циклом холодных стартов и пропускает модели, получившие отказ.
+
 ## Refresh и verify
 
 ```bash
