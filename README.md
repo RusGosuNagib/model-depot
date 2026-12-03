@@ -38,6 +38,16 @@ GGUF files automatically, and exposes metrics and a dashboard.
 - **Observability.** Prometheus, Grafana, Loki and Alloy under an optional
   compose profile; per-model llama.cpp metrics through `/upstream`.
 
+## Screenshots
+
+Captured from a real Windows 11 + RTX 4070 deployment.
+
+| Model catalog | Activity and tokens |
+| --- | --- |
+| ![Model catalog](docs/assets/screenshots/models.jpg) | ![Activity](docs/assets/screenshots/activity.jpg) |
+| **Grafana overview and state timeline** | **GPU and host performance** |
+| ![Grafana overview](docs/assets/screenshots/grafana-overview.jpg) | ![Performance](docs/assets/screenshots/performance.jpg) |
+
 ## Supported platforms
 
 | Platform | Runtime | Status |

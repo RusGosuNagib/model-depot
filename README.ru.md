@@ -40,6 +40,16 @@
 - **Наблюдаемость.** Prometheus, Grafana, Loki и Alloy в отдельном
   compose-профиле; per-model метрики llama.cpp через `/upstream`.
 
+## Скриншоты
+
+Снято на реальном развёртывании Windows 11 + RTX 4070.
+
+| Каталог моделей | Activity и токены |
+| --- | --- |
+| ![Каталог моделей](docs/assets/screenshots/models.jpg) | ![Activity](docs/assets/screenshots/activity.jpg) |
+| **Grafana: обзор и таймлайн состояний** | **GPU и производительность хоста** |
+| ![Grafana overview](docs/assets/screenshots/grafana-overview.jpg) | ![Performance](docs/assets/screenshots/performance.jpg) |
+
 ## Поддерживаемые платформы
 
 | Платформа | Runtime | Статус |
