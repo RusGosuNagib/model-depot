@@ -19,26 +19,31 @@
 
 ## Жёсткие правила
 
-1. **Никогда не коммить `.env`, веса моделей, `config/llama-swap.yaml`,
-   `config/inventory.json` или `config/resources.json`.**
-2. **Никогда не правь сгенерированный `config/llama-swap.yaml` руками.** Правь
-   `MODELS_DIR/<model-id>/overrides.yaml` или `config/defaults.yaml` и запускай
-   `refresh`.
-3. **Никогда не выставляй `/v1` в интернет.** Только LAN или VPN.
-4. **Не меняй `STOP_SCOPE` на `docker` или `all`** на общей машине без явного
-   разрешения: это останавливает инфраструктуру, которой могут пользоваться
-   другие проекты.
-5. **Пини образы.** `bootstrap` превращает тег в digest; сохраняй его.
-6. **Одна модель за раз** — это фича, а не баг. Не добавляй вторую
-   одновременную модель, если оператор не попросил.
-7. **Документация двуязычная.** Никогда не меняй английский гайд без парного
-   русского в том же коммите. Смотри раздел ниже.
+1. **Никогда не коммить сгенерированные и машинно-зависимые файлы:** `.env`,
+   `models/`, `config/llama-swap.yaml`, `config/inventory.json`,
+   `config/resources.json`, `config/api_key`, `config/data/`,
+   `core/monitoring/prometheus/targets/*.yml`.
+2. **Никогда не правь `config/llama-swap.yaml` руками.** Меняй
+   `MODELS_DIR/<id>/overrides.yaml` или `config/defaults.yaml`, затем `refresh`.
+3. **Никогда не выставляй `/v1` или порт `9095` в интернет.** У `9095` нет
+   авторизации, он отдаёт `/inventory` и `/preflight`; только LAN или VPN.
+4. **Держи API-ключ включённым.** `bootstrap` пишет его в `.env` и
+   `config/api_key`; не запускай стек с пустым `API_KEY`.
+5. **Оставляй `STOP_SCOPE=stack`** на общих машинах. `docker`/`all`
+   останавливают Docker Desktop и WSL и затрагивают другие проекты.
+6. **Одна модель за раз.** Не включай вторую одновременную модель и не поднимай
+   `max_loaded_models`, если оператор не попросил.
+7. **Пини образы.** `bootstrap` разрешает тег в digest и пишет его в `.env`;
+   сохраняй его.
+8. **Документация двуязычная.** Английская версия каноническая; обновляй
+   русскую пару в том же коммите. Смотри раздел ниже.
 
 ## Двуязычная документация
 
 Любое изменение документации делается сразу на двух языках в одном коммите.
-Английская версия — каноническая; переводи с неё на русский, а не переписывай
-английскую с русского.
+Английская версия каноническая; переводи с неё на русский, а не переписывай
+английскую с русского. Автоматической проверки нет, поэтому сверь пару перед
+коммитом.
 
 | Английский | Русский |
 | --- | --- |
@@ -52,9 +57,86 @@
 | `docs/INSTALL.md` | `docs/INSTALL.ru.md` |
 | `platforms/macos/README.md` | `platforms/macos/README.ru.md` |
 
-После правки обоих файлов закоммить английский и русский файлы одним
-коммитом. Автоматической проверки перевода нет: агент сам отвечает за
-актуальность обеих версий, поэтому перед коммитом сверь пару.
+Гайд, которого нет в таблице, всё равно синхронизируй с его парой `*.ru.md`.
+
+## Договорённости
+
+- Работай в ветке и открывай PR; не пушь в `main`.
+- Перед PR прогони проверки из цикла разработки ниже. CI запускает только
+  unit-тесты, валидацию YAML/JSON, shellcheck, compose config, сборку образа
+  control и парсинг PowerShell. Он не поднимает стек, не загружает модель и не
+  трогает GPU.
+- Держи `*.sh`, `*.ps1`, YAML и JSON в LF. `.gitattributes` это обеспечивает;
+  CRLF-скрипты падают в контейнере с `\r: command not found`.
+
+## Карта репозитория
+
+- `core/scanner/scan.py` — единственная точка входа Python. `--once` сканирует
+  и рендерит; `--serve` дополнительно отдаёт `/health`, `/metrics`,
+  `/inventory`, `/preflight/<id>` и `/`. Контейнер control запускает его с
+  `--serve --interval 60`.
+- `core/scanner/fit.py` — расчёт fit плюс `ctx_min`/`ctx_max`, `need_bytes_*`,
+  `budget_bytes`, стабильный `reason_code` и упорядоченные `strategies`
+  (`gpu` → `hybrid` → `cpu`).
+- `core/scanner/preflight.py` — превращает запись инвентаря в preflight-объект.
+  `core/scanner/gguf_meta.py` — ограниченный парсер заголовка GGUF.
+- `platforms/{windows,linux,macos}/` — адаптеры хоста. `*.ps1` требуют
+  PowerShell 5.1; `bootstrap.ps1` перезапускает себя через UAC.
+- `config/defaults.yaml` — закоммиченная политика. Всё остальное в `config/` —
+  результат работы рантайма.
+- `compose.yaml` плюс `compose.nvidia.yaml`/`compose.amd.yaml`; мониторинг —
+  профиль `monitoring`. `opencode/opencode.jsonc` — статический шаблон
+  провайдера: обновляй список моделей после `refresh`.
+
+Сканер — не устанавливаемый пакет. Модули импортируют соседей по имени
+(`from fit import ...`); запускай из `core/scanner` или выставь `PYTHONPATH`,
+иначе тесты падают с `ModuleNotFoundError`.
+
+## Цикл разработки
+
+```bash
+python3 -m unittest discover -s core/scanner/tests -t core/scanner -v
+cd core/scanner && python3 -m unittest tests.test_fit.FitTests.test_fits_gpu -v
+python3 -m py_compile core/scanner/scan.py core/scanner/fit.py \
+  core/scanner/preflight.py core/scanner/gguf_meta.py
+bash -n platforms/linux/*.sh
+shellcheck platforms/linux/*.sh          # CI ставит shellcheck
+```
+
+Конфига форматтера или линтера для Python нет; не придумывай его.
+
+## Как идёт скан и запрос
+
+- `scan_once` обходит `MODELS_DIR` (одна директория на модель; split-шарды
+  `*-00001-of-0000N.gguf` и `mmproj-*.gguf` лежат вместе с моделью), парсит
+  метаданные, вызывает `fit_model`, атомарно рендерит конфиг llama-swap и
+  пишет инвентарь.
+- Модели с `too_big` и `error` остаются в инвентаре, но не попадают в
+  llama-swap. `ctx_max` — наибольший влезающий контекст, он может быть больше
+  выбранного `context`; `ctx_max: 0` значит, что не влезает ничего.
+  `reason_code` стабилен.
+- llama-swap следит за сгенерированным конфигом; control-сервис никогда не
+  проксирует `/v1`. `refresh` сразу запускает один скан (Windows ещё и
+  пересобирает control).
+- Сканер опрашивает каталог раз в 60 секунд, потому что inotify не проходит
+  через Docker bind mounts на Windows. Не заменяй опрос файловым watcher'ом.
+- `verify` сначала вызывает `/preflight/<id>`, затем холодные старты, свопы и
+  проверку выгрузки. Строже: `-Swaps 10` (Windows), `SWAPS=10 ... verify`
+  (Linux).
+
+## Preflight
+
+```powershell
+.\platforms\windows\server.ps1 preflight qwen3-14b -Json
+```
+
+```bash
+./platforms/linux/server.sh preflight qwen3-14b --json
+```
+
+Код 0 — ok, 2 — отказ, 1 — control-сервис недоступен. `GET /preflight/<id>`
+возвращает 200, 404 для `model_missing`, 409 для остальных отказов.
+Suggestions выводятся из fit; ничего не загружается и не выгружается.
 
 ## Развёртывание
 
@@ -64,8 +146,8 @@
 .\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models -InstallHostExporter
 ```
 
-Если скрипт просит перезагрузку — перезагрузись и войди. Scheduled task
-продолжит автоматически. Затем:
+Если просит перезагрузку — перезагрузись и войди: задача по расписанию
+продолжит. Затем:
 
 ```powershell
 .\platforms\windows\server.ps1 doctor
@@ -82,39 +164,55 @@
 
 ## Добавление модели
 
-1. Скачай GGUF в `MODELS_DIR/<model-id>/`. Одна модель на папку.
-2. Если модель split — держи все шарды в одной папке.
-3. Если модель vision — положи `mmproj-*.gguf` рядом.
-4. Если нужен tool calling, работа только на CPU, фиксированный контекст или
-   дополнительные флаги — добавь `overrides.yaml` в папку.
-5. Запусти `refresh`.
-6. Убедись через `GET /v1/models`, что ID модели появился.
+1. Положи GGUF в `MODELS_DIR/<model-id>/`. Одна модель на директорию.
+2. Split-шарды держи вместе. Для vision-модели нужен `mmproj-*.gguf` рядом.
+3. Добавь `overrides.yaml` для инструментов, CPU, фиксированного контекста или
+   дополнительных флагов. Поддерживаемые ключи: `name`, `device`
+   (`auto|gpu|cpu|hybrid`), `context`, `kv_cache`, `tools`, `embeddings`,
+   `rerank`, `ttl`, `gpu_layers`, `threads`, `no_mmap`,
+   `n_cpu_moe`/`cpu_moe`, `flags`.
+4. Запусти `refresh`; проверь ID в `GET /v1/models` и через `preflight`.
 
 ## Критерии приёмки
 
 Запусти `verify`. Он должен показать:
 
-- каждая модель есть в `/v1/models`;
-- холодный старт меньше 90 секунд на модель (или оператор принял это время);
-- 10 свопов подряд проходят без OOM;
+- каждая рабочая модель есть в `/v1/models` и проходит preflight;
+- холодный старт меньше 90 секунд на модель (или оператор принял время);
+- 10 свопов подряд без OOM;
 - `/running` пуст после `POST /api/models/unload`;
 - память освобождена (нет зависших процессов `llama-server`);
-- tool calling работает для моделей с `tools: true`.
+- вызов инструментов работает для моделей с `tools: true`.
+
+## Особенности платформ
+
+- **Windows:** Docker Desktop работает в пользовательской сессии, поэтому
+  пользователь должен оставаться залогиненным. Лимит RAM Docker/WSL ограничивает
+  CPU-модели; ставь около 80% RAM хоста. NTFS bind mounts медленные, inotify не
+  работает; опрос каталога сделан намеренно. В `MODELS_DIR` используй прямые
+  слэши.
+- **Linux:** для NVIDIA поставь `nvidia-container-toolkit`. Не запускай стек от
+  `root` на общих хостах. `server.sh install-service` добавляет systemd.
+- **macOS:** экспериментально. Docker не умеет Metal, поэтому `llama-swap` и
+  `llama-server` работают нативно, а Docker — только для мониторинга. Смотри
+  `platforms/macos/README.ru.md`.
 
 ## Когда что-то падает
 
 - **Модель не загружается:** `GET /logs/stream/upstream`, затем
   `docs/TROUBLESHOOTING.ru.md`.
-- **OOM:** посмотри вердикт fit в `config/inventory.json`; уменьши `context`,
-  снизь `gpu_layers` или поставь `device: cpu`.
-- **Новая модель не появляется:** проверь логи сканера
-  (`docker compose logs control`), имя папки и расширение `.gguf`.
-- **Медленный холодный старт:** смотри раздел про NTFS bind-mount в
+- **OOM:** смотри `reason_code` и `strategies` в `config/inventory.json`;
+  уменьши `context`, снизь `gpu_layers` или поставь `device: cpu`.
+- **Новая модель не появилась:** проверь логи сканера
+  (`docker compose logs control`), имя директории, расширение `.gguf` и вердикт
+  `too_big`/`error`.
+- **Медленный холодный старт:** смотри раздел про NTFS bind mounts в
   `docs/TROUBLESHOOTING.ru.md`.
 
-## Не делай
+## Нельзя
 
-- Не пиши список моделей руками.
-- Не включай вторую модель, чтобы «стало быстрее».
-- Не отключай API-ключ.
-- Не запускай стек от `root` на Linux-хостах, которыми пользуются другие люди.
+- Писать список моделей руками.
+- Править или коммитить сгенерированный конфиг.
+- Включать вторую модель, чтобы «стало быстрее».
+- Отключать API-ключ.
+- Запускать стек от `root` на Linux-хостах, общих с другими пользователями.
