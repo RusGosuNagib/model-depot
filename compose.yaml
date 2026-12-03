@@ -24,6 +24,9 @@ services:
       CONFIG_DIR: /config
       LLAMA_SERVER_BIN: llama-server
       LLAMA_SWAP_URL: http://llama-swap:8080
+      # Optional browser-facing origin when control reaches llama-swap under a
+      # different hostname or through a proxy; otherwise derived per request.
+      LLAMA_SWAP_PUBLIC_URL: ${LLAMA_SWAP_PUBLIC_URL:-}
       API_KEY: ${API_KEY:-}
       ACTIVITY_DB: /data/metrics.db
       RESOURCES_FILE: /config/resources.json

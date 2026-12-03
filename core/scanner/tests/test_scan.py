@@ -120,9 +120,43 @@ class ScanTests(unittest.TestCase):
                 store_path=None,
             )
             rendered = (config / "llama-swap.yaml").read_text(encoding="utf-8")
-            self.assertIn("-ngl 0", rendered)
-            self.assertIn("--jinja", rendered)
-            self.assertIn("-c 8192", rendered)
+            rendered_data = yaml.safe_load(rendered)
+            cmd = rendered_data["models"]["heavy"]["cmd"]
+            self.assertIn("-ngl 0", cmd)
+            self.assertIn("--jinja", cmd)
+            self.assertIn("-c 8192", cmd)
+            self.assertNotIn("--no-mmap", cmd)
+
+    def test_no_mmap_is_opt_in(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            models = root / "models"
+            config = root / "config"
+            model_dir = models / "old-cpu"
+            build_gguf(model_dir / "old-cpu.gguf")
+            (model_dir / "overrides.yaml").write_text(
+                "device: cpu\nno_mmap: true\n", encoding="utf-8"
+            )
+            config.mkdir()
+
+            scan.scan_once(
+                models_dir=models,
+                config_dir=config,
+                defaults=DEFAULTS,
+                resources={
+                    "memory_model": "discrete",
+                    "system_memory_total_bytes": 32 * 1024 ** 3,
+                    "system_memory_budget_bytes": 28 * 1024 ** 3,
+                    "accelerator": None,
+                },
+                cache_path=None,
+                mount="/models",
+                binary="llama-server",
+                api_key=None,
+                store_path=None,
+            )
+            rendered = (config / "llama-swap.yaml").read_text(encoding="utf-8")
+            self.assertIn("--no-mmap", rendered)
 
     def test_capture_settings_are_off_by_default_and_opt_in(self) -> None:
         default = scan.render_config([], DEFAULTS, None, "/data/metrics.db")

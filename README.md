@@ -101,6 +101,20 @@ Windows (`platforms/windows/server.ps1`) and Linux
 | `verify` | acceptance tests: models, cold start, swaps, memory |
 | `install-shortcuts` | desktop shortcuts (Windows/Linux) |
 
+## Ports
+
+| Port | Service |
+| --- | --- |
+| 8080 | llama-swap: `/v1`, `/v1/models`, `/ui`, `/running` |
+| 9095 | control: health, readiness, state, inventory, metrics, preflight |
+| 3000 | Grafana (monitoring profile) |
+| 9090 | Prometheus (monitoring profile) |
+| 3100 | Loki (monitoring profile) |
+| 9182 | windows_exporter / node_exporter |
+
+Only the API and control ports are meant for LAN access. `9095` has no
+authentication, so never expose it to the internet.
+
 ## Health and readiness
 
 The control service on `:9095` separates liveness from readiness:

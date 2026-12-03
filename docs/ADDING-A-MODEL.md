@@ -42,7 +42,7 @@ context: 16384          # pin the context instead of auto-fitting
 gpu_layers: 99          # device: gpu or hybrid
 n_cpu_moe: 20           # device: hybrid, MoE models
 threads: 12             # device: cpu
-no_mmap: true           # device: cpu
+no_mmap: false          # true only for older llama.cpp builds
 kv_cache: q8_0          # f16 | q8_0 | q4_0 | ...
 tools: true             # adds --jinja and advertises tool support
 embeddings: false       # adds --embeddings
@@ -159,6 +159,11 @@ Set `device: cpu`. On Windows the model runs inside the Docker/WSL VM, so the
 VM memory limit must be large enough. On Linux it uses the container's memory.
 The scanner accounts for KV cache and overhead, but it cannot change the VM
 limit; `doctor` reports it.
+
+The scanner leaves mmap enabled by default. Current llama.cpp builds reject the
+removed `--no-mmap` flag, so `--no-mmap` is added only when `no_mmap: true` is
+explicitly set for an older binary. For a current build that needs the old
+behaviour, pass `flags: ["--load-mode", "none"]` instead.
 
 ## Tool calling
 

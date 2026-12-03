@@ -13,6 +13,9 @@ NVIDIA is the reference path; Linux and macOS are covered at the end.
 - Internet access and access to the private repository.
 - Free disk space for models (for example `D:\llm\models`).
 - The machine must stay logged in: Docker Desktop runs in a user session.
+- Enable **Docker Desktop -> Settings -> General -> Start Docker Desktop when you
+  sign in**. The stack has `restart: unless-stopped`, but that only helps after
+  the engine starts.
 
 If an agent performs the installation, a human must approve the first UAC
 prompt and keep the user session alive.
@@ -43,6 +46,11 @@ Run from PowerShell. The script self-elevates with UAC.
 powershell -NoProfile -ExecutionPolicy Bypass -File .\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models -InstallHostExporter
 ```
 
+If a direct `.\platforms\windows\bootstrap.ps1` or `server.ps1` command is
+blocked by the execution policy, use the `powershell -NoProfile
+-ExecutionPolicy Bypass -File ...` form shown above. The desktop shortcuts do
+this already.
+
 The bootstrap performs these steps:
 
 1. Checks Windows 11, virtualization, RAM, disk and network.
@@ -71,6 +79,16 @@ Sign in, wait for Docker Desktop to start, then check:
 `doctor` must report Docker, the GPU, the ports and the configuration without
 fatal errors.
 
+The resume task is `Model-Depot-Bootstrap`. Its output is appended to
+`%TEMP%\model-depot-bootstrap.log`. If the task finishes with a non-zero result
+because Docker Desktop was not ready after login, start Docker Desktop manually
+and rerun the same bootstrap command; it is idempotent:
+
+```powershell
+docker desktop start
+powershell -NoProfile -ExecutionPolicy Bypass -File .\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models -InstallHostExporter
+```
+
 ## Docker Desktop memory
 
 The model container and the monitoring stack live in the Docker/WSL VM. If the
@@ -84,8 +102,28 @@ host RAM (for 32 GB that is 24-25 GB), then restart the stack:
 .\platforms\windows\server.ps1 start
 ```
 
-`bootstrap.ps1 -ConfigureMemory` can try to change the setting automatically,
-but it is experimental; the manual path is more reliable.
+Docker Desktop with the WSL2 backend takes its memory limit from
+`%UserProfile%\.wslconfig`, not from `settings-store.json`. The effective
+setting looks like this:
+
+```ini
+[wsl2]
+memory=25GB
+```
+
+`bootstrap.ps1 -ConfigureMemory` can update `.wslconfig` and run `wsl --shutdown`
+automatically, but it is still experimental and `wsl --shutdown` stops every
+WSL distribution on the machine. The manual path avoids unexpected disruption:
+
+```powershell
+# edit %UserProfile%\.wslconfig, then:
+wsl --shutdown
+docker desktop start
+docker info --format '{{.MemTotal}}'
+```
+
+Verify that Docker reports roughly the requested memory before running
+`refresh` and `verify`.
 
 ## Add models
 

@@ -9,6 +9,8 @@
 3. Посмотри вердикт в `config/inventory.json`. Модели `too_big` и `error`
    намеренно исключены из llama-swap.
 4. Проверь логи контейнера: `docker compose logs control`.
+5. Недокачанные `*.gguf.part` сканер игнорирует. Проверь загрузку и удали
+   `.part`; никогда не переименовывай частичный файл в `.gguf`.
 
 ## Модель не загружается (OOM)
 
@@ -109,6 +111,62 @@ docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
 
 Состояние хранится в `config/data/state.json`. Удаляй его, только если хочешь
 сбросить сохранённую историю `last_error`.
+
+## Перепутаны порты: API, control или Loki
+
+Большинство 404 — это смешение двух портов Model Depot:
+
+| Порт | Что там |
+| --- | --- |
+| 8080 | llama-swap: `/v1`, `/v1/models`, `/ui`, `/running` |
+| 9095 | control: `/`, `/healthz`, `/readyz`, `/state`, `/inventory`, `/metrics`, `/preflight/<id>` |
+| 3100 | Loki: `/metrics`, `/ready`; `/` — 404 by design |
+
+`server.ps1 preflight` ходит на control-порт (9095). На старом коммите, где он
+ещё использовал 8080, вызывай `http://localhost:9095/preflight/<id>` напрямую
+или обнови репозиторий.
+
+## CPU-модель падает сразу с `--no-mmap`
+
+Симптом: модель с `device: cpu` падает меньше чем за секунду с
+`upstream command exited prematurely`, а ручной запуск пишет
+`error: invalid argument: --no-mmap`.
+
+Текущие сборки llama.cpp убрали `--no-mmap`. Сканер больше не добавляет его по
+умолчанию. Если в `overrides.yaml` стоит `no_mmap: true` для текущего образа,
+убери его или поставь `false`; если нужно старое поведение, используй
+`flags: ["--load-mode", "none"]`.
+
+## Задача resume после reboot завершилась с кодом 1
+
+Bootstrap регистрирует `Model-Depot-Bootstrap`, чтобы продолжить после входа.
+Если она запускается раньше Docker Desktop, возможен ненулевой код:
+
+```powershell
+Get-ScheduledTaskInfo Model-Depot-Bootstrap
+Get-Content (Join-Path $env:TEMP "model-depot-bootstrap.log") -Tail 100
+```
+
+Запусти Docker Desktop вручную, дождись `docker info` и повтори bootstrap —
+он идемпотентен.
+
+## Большой `docker pull` зависает после скачивания
+
+Docker Desktop может оставить CLI ждать, когда образ на несколько ГБ уже лежит
+локально. В bootstrap есть таймаут 20 минут и проверка `docker image inspect`:
+если образ есть, установка продолжается. На старом коммите закрепи digest в
+`.env`:
+
+```text
+LLAMA_SWAP_IMAGE=ghcr.io/mostlygeek/llama-swap@sha256:...
+```
+
+## Loki `/ready` отдаёт 503
+
+Loki 3.3.2 в single-binary/filesystem конфигурации может отдавать 503 на
+`/ready`, пока `/metrics` работает и запросы возвращают 200. Model Depot не
+использует readiness Loki для состояния моделей; не делай его единственным
+healthcheck. 404 на `/` у Loki ожидаем.
 
 ## Capture занимают диск или содержат чувствительные промпты
 

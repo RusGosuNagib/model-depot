@@ -41,7 +41,7 @@ context: 16384          # зафиксировать контекст вмест
 gpu_layers: 99          # device: gpu или hybrid
 n_cpu_moe: 20           # device: hybrid, для MoE-моделей
 threads: 12             # device: cpu
-no_mmap: true           # device: cpu
+no_mmap: false          # true только для старых сборок llama.cpp
 kv_cache: q8_0          # f16 | q8_0 | q4_0 | ...
 tools: true             # добавляет --jinja и заявляет поддержку инструментов
 embeddings: false       # добавляет --embeddings
@@ -158,6 +158,11 @@ CAPTURE_RETENTION_HOURS=24
 поэтому лимит памяти VM должен быть достаточно большим. На Linux используется
 память контейнера. Сканер учитывает KV-кэш и оверхед, но не может изменить лимит
 VM; `doctor` показывает его.
+
+Сканер по умолчанию оставляет mmap включённым. Текущие сборки llama.cpp больше
+не принимают удалённый флаг `--no-mmap`, поэтому `--no-mmap` добавляется только
+при явном `no_mmap: true` для старого бинаря. Если текущей сборке нужно старое
+поведение, передай `flags: ["--load-mode", "none"]`.
 
 ## Tool calling
 
