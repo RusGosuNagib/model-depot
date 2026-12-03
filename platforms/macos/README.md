@@ -1,5 +1,7 @@
 # macOS (experimental)
 
+**English** | [Русский](README.ru.md)
+
 This path serves models natively with Metal. Docker on macOS cannot access the
 GPU, so the model server must not run in a container.
 

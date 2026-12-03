@@ -135,6 +135,13 @@ config/        defaults.yaml (committed), generated files (gitignored)
 docs/          platform matrix, model guide, troubleshooting
 ```
 
+## Documentation languages
+
+English and Russian documentation are maintained together. CI runs
+`python scripts/docs_sync.py --check`; after translating, run
+`python scripts/docs_sync.py --update`. For a local guard, run
+`git config core.hooksPath .githooks` once.
+
 ## Documentation
 
 - [docs/PLATFORMS.md](docs/PLATFORMS.md) — platform matrix and host adapters.

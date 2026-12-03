@@ -137,6 +137,13 @@ config/        defaults.yaml (в git), сгенерированные файлы
 docs/          матрица платформ, гайд по моделям, troubleshooting
 ```
 
+## Языки документации
+
+Английская и русская документация поддерживаются вместе. CI запускает
+`python scripts/docs_sync.py --check`; после перевода запусти
+`python scripts/docs_sync.py --update`. Для локальной проверки один раз выполни
+`git config core.hooksPath .githooks`.
+
 ## Документация
 
 - [docs/PLATFORMS.ru.md](docs/PLATFORMS.ru.md) — матрица платформ и адаптеры хоста.

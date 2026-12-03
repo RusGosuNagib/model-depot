@@ -1,5 +1,7 @@
 # Agent runbook — LLM Roundhouse
 
+**English** | [Русский](AGENTS.ru.md)
+
 You are operating a model depot on a host that runs llama-swap. Follow this
 document; do not improvise around it.
 
@@ -27,6 +29,9 @@ One OpenAI-compatible endpoint at `http://<host>:8080/v1` where:
 5. **Pin images.** `bootstrap` resolves a digest; keep it.
 6. **One model at a time** is a feature, not a bug. Do not add a second
    simultaneous model unless the operator asks for it.
+7. **Documentation is bilingual.** Update both the English and Russian files,
+   then run `python scripts/docs_sync.py --update`. CI runs `--check` and fails
+   when a translation is stale.
 
 ## Deploy
 

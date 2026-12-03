@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "pairs": [
+    {
+      "source": "README.md",
+      "translation": "README.ru.md",
+      "source_sha256": "0cb1a2edb0e7ee8ad23fdd8e48645f4eb158829c82e1a7e037e8cad76d31a026"
+    },
+    {
+      "source": "AGENTS.md",
+      "translation": "AGENTS.ru.md",
+      "source_sha256": "6fce46f34782c664188ad72b9c7dfc742a2a00ce6c2c2c06362cb4e336875c7f"
+    },
+    {
+      "source": "docs/PLATFORMS.md",
+      "translation": "docs/PLATFORMS.ru.md",
+      "source_sha256": "15c601d0cb388fcfa4040e139a45537221ca4226b01ce146afa80e7c05eb79e3"
+    },
+    {
+      "source": "docs/ADDING-A-MODEL.md",
+      "translation": "docs/ADDING-A-MODEL.ru.md",
+      "source_sha256": "8c4983ec2301a209e7b651dfe7fc44aa3a1cf235a092d08a8fdbd45a6886d650"
+    },
+    {
+      "source": "docs/MONITORING.md",
+      "translation": "docs/MONITORING.ru.md",
+      "source_sha256": "696991dcf46cc9cce0b47b8919c23241e3e8284f501a1003883c831b7aac9193"
+    },
+    {
+      "source": "docs/TROUBLESHOOTING.md",
+      "translation": "docs/TROUBLESHOOTING.ru.md",
+      "source_sha256": "339dfa4ef088027f6e8a19437668da55646e9ea6956e0ab310755a9dd3c3221e"
+    },
+    {
+      "source": "platforms/macos/README.md",
+      "translation": "platforms/macos/README.ru.md",
+      "source_sha256": "4a6bb8ead1e2a53ddd7d41c9adcfb4dc875621db32db725d5a5a2edd9a3d4c0d"
+    }
+  ]
+}
