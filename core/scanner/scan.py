@@ -627,7 +627,8 @@ class ActivityMetrics:
             return latest
         try:
             uri = f"file:{self.db_path}?mode=ro"
-            with sqlite3.connect(uri, uri=True, timeout=3) as con:
+            con = sqlite3.connect(uri, uri=True, timeout=3)
+            try:
                 rows = con.execute(
                     """
                     SELECT a.model_id, a.id, a.ts_created, a.resp_status_code, a.error_msg
@@ -646,6 +647,8 @@ class ActivityMetrics:
                         "status": int(status),
                         "error": str(error or ""),
                     }
+            finally:
+                con.close()
         except Exception as exc:  # noqa: BLE001 - metrics must never crash
             log_event("warning", "control", "activity_read_failed", error=str(exc))
             latest = {}
@@ -662,7 +665,8 @@ class ActivityMetrics:
             return self._rows
         try:
             uri = f"file:{self.db_path}?mode=ro"
-            with sqlite3.connect(uri, uri=True, timeout=3) as con:
+            con = sqlite3.connect(uri, uri=True, timeout=3)
+            try:
                 self._rows = list(
                     con.execute(
                         """
@@ -679,6 +683,8 @@ class ActivityMetrics:
                         """
                     )
                 )
+            finally:
+                con.close()
         except Exception as exc:  # noqa: BLE001 - metrics must never crash
             log_event("warning", "control", "activity_read_failed", error=str(exc))
             self._rows = []
