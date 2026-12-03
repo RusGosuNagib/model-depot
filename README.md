@@ -153,23 +153,23 @@ one-sided change cannot be merged. For a local guard, run
 
 ## Roadmap
 
-First picks, in order: preflight with a machine-readable refusal, `/readyz`,
-admission control, desired state. [docs/BACKLOG.md](docs/BACKLOG.md) has a table
-of these and the upstream mechanism each one borrows (`llama.cpp --fit`, KServe
-V2 health, llama-swap limits, Ollama `keep_alive`).
+Items are numbered in the order we intend to build them.
+[docs/BACKLOG.md](docs/BACKLOG.md) repeats that order with the upstream
+mechanism each one borrows (`llama.cpp --fit`, KServe V2 health, llama-swap
+limits, Ollama `keep_alive`).
 
-- Param profiles over one artifact
+- Preflight with machine-readable refusal
+- `/readyz` and structured logs
+- Log and capture hygiene
 - Explicit lifecycle states and a thermal roster
 - Desired state vs observed state
-- Preflight with machine-readable refusal
+- Hard limits and admission control
 - Operation slot / single-writer lock
+- Param profiles over one artifact
 - Entity spine and refcount together with profiles
 - Startup reconciliation and garbage collection
-- No-network by default, configurable
-- Hard limits and admission control
-- Log and capture hygiene
-- `/readyz` and structured logs
 - p50/p99 benchmarks and a leak/containment drill
+- No-network by default, configurable
 - Fuzz the GGUF parser
 
 See [docs/BACKLOG.md](docs/BACKLOG.md) for the full design notes.
