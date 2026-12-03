@@ -70,6 +70,85 @@ class FitTests(unittest.TestCase):
         )
         self.assertEqual(decision["device"], "cpu")
 
+    def test_gpu_reports_context_range(self) -> None:
+        decision = fit_model(META, int(9 * GIB), resources(12, 32), DEFAULTS, {})
+        self.assertEqual(decision["device"], "gpu")
+        self.assertEqual(decision["reason_code"], "fits_vram")
+        self.assertEqual(decision["ctx_min"], 4096)
+        self.assertGreaterEqual(decision["context"], decision["ctx_min"])
+        self.assertLessEqual(decision["context"], decision["ctx_max"])
+        self.assertLess(decision["ctx_max"], 32768)
+        self.assertGreaterEqual(decision["need_bytes_max"], decision["need_bytes_min"])
+
+    def test_ctx_max_is_the_largest_fitting_context(self) -> None:
+        size = int(9 * GIB)
+        budget = int(12 * GIB) - DEFAULTS["vram_reserve_bytes"]
+        overhead = DEFAULTS["gpu_overhead_bytes"]
+
+        decision = fit_model(META, size, resources(12, 32), DEFAULTS, {})
+        ctx_max = decision["ctx_max"]
+        self.assertLessEqual(
+            size + kv_bytes(META, ctx_max, "q8_0") + overhead, budget
+        )
+        self.assertGreater(
+            size + kv_bytes(META, ctx_max + 1, "q8_0") + overhead, budget
+        )
+        self.assertLessEqual(decision["context"], ctx_max)
+        self.assertEqual(
+            decision["need_bytes_max"],
+            size + kv_bytes(META, ctx_max, "q8_0") + overhead,
+        )
+
+    def test_strategies_are_ordered(self) -> None:
+        decision = fit_model(META, int(9 * GIB), resources(12, 32), DEFAULTS, {})
+        self.assertEqual(
+            [item["device"] for item in decision["strategies"]],
+            ["gpu", "hybrid", "cpu"],
+        )
+        gpu, hybrid, cpu = decision["strategies"]
+        self.assertTrue(gpu["fits"])
+        self.assertTrue(cpu["fits"])
+        self.assertFalse(hybrid["auto"])
+        self.assertEqual(gpu["reason_code"], "fits")
+
+    def test_cpu_fallback_explains_vram_refusal(self) -> None:
+        decision = fit_model(META, int(20 * GIB), resources(12, 32), DEFAULTS, {})
+        self.assertEqual(decision["device"], "cpu")
+        self.assertEqual(decision["verdict"], "slow")
+        self.assertEqual(decision["reason_code"], "fits_ram_only")
+        gpu = decision["strategies"][0]
+        self.assertFalse(gpu["fits"])
+        self.assertEqual(gpu["reason_code"], "insufficient_vram")
+
+    def test_too_big_is_machine_readable(self) -> None:
+        decision = fit_model(META, int(200 * GIB), resources(12, 32), DEFAULTS, {})
+        self.assertEqual(decision["verdict"], "too_big")
+        self.assertEqual(decision["reason_code"], "insufficient_memory")
+        self.assertEqual(decision["ctx_max"], 0)
+        self.assertGreater(decision["need_bytes_min"], 0)
+        self.assertTrue(all(not item["fits"] for item in decision["strategies"]))
+
+    def test_forced_cpu_has_its_own_code(self) -> None:
+        decision = fit_model(
+            META, int(4 * GIB), resources(24, 32), DEFAULTS, {"device": "cpu"}
+        )
+        self.assertEqual(decision["reason_code"], "forced_cpu")
+
+    def test_no_accelerator_marks_gpu_strategy(self) -> None:
+        decision = fit_model(META, int(4 * GIB), resources(0, 32), DEFAULTS, {})
+        self.assertEqual(decision["device"], "cpu")
+        self.assertEqual(decision["reason_code"], "fits_ram_only")
+        self.assertEqual(
+            decision["strategies"][0]["reason_code"], "no_accelerator"
+        )
+
+    def test_forced_hybrid(self) -> None:
+        decision = fit_model(
+            META, int(30 * GIB), resources(12, 32), DEFAULTS, {"device": "hybrid"}
+        )
+        self.assertEqual(decision["device"], "hybrid")
+        self.assertEqual(decision["reason_code"], "forced_hybrid")
+
 
 if __name__ == "__main__":
     unittest.main()

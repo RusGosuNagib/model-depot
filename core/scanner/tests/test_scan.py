@@ -63,6 +63,10 @@ class ScanTests(unittest.TestCase):
             self.assertEqual(model["id"], "qwen-test")
             self.assertEqual(model["device"], "gpu")
             self.assertIn("Q4_K_M", model["quant"])
+            self.assertEqual(model["reason_code"], "fits_vram")
+            self.assertGreaterEqual(model["ctx_max"], model["ctx_min"])
+            self.assertEqual(len(model["strategies"]), 3)
+            self.assertIn("(", model["description"])
 
             rendered = (config / "llama-swap.yaml").read_text(encoding="utf-8")
             self.assertIn("qwen-test:", rendered)
