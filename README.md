@@ -145,11 +145,9 @@ docs/          platform matrix, model guide, troubleshooting
 ## Documentation languages
 
 Documentation is maintained in English and Russian. **An agent changing a guide
-must update both files in the same commit**; English is canonical. After editing
-both, run `python scripts/docs_sync.py --update` and commit the two files plus
-`docs/translations.json`. CI and the optional pre-commit hook run `--check`, so a
-one-sided change cannot be merged. For a local guard, run
-`git config core.hooksPath .githooks` once.
+must update both files in the same commit**; English is canonical. There is no
+automated freshness check: keeping both versions current is the agent's
+responsibility.
 
 ## Roadmap
 
