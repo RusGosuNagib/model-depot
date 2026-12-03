@@ -10,6 +10,37 @@ Unless a note says otherwise, items are independent.
 Each note follows the same shape: problem, behavior, design, failure modes,
 acceptance, open questions.
 
+## Where to start
+
+The notes are independent, but a few gaps block everything else: an agent cannot
+plan without a machine-readable refusal, cannot wait safely without readiness,
+cannot share the host without admission control, and cannot recover after a
+reboot without desired state. Each row names the upstream mechanism worth
+copying instead of inventing.
+
+| Order | Item | Copy from | Takeaway |
+| --- | --- | --- | --- |
+| 1 | [4. Preflight](#4-preflight-with-machine-readable-refusal) | llama.cpp `--fit`, `--fit-ctx`, `--fit-target`; GPUStack `gguf-parser-go` | Report a context and memory range (`ctx_min`/`ctx_max`, `need_bytes_min`/`need_bytes_max`) instead of one verdict; derive codes and suggestions from an ordered strategy list (`gpu` → `partial` → `cpu` → refused) |
+| 2 | [11. `/readyz`](#11-readyz-and-structured-logs) | KServe V2 protocol; llama-swap `healthCheckTimeout`, `sendLoadingState` | Add `/v2/health/live`, `/v2/health/ready` and per-model ready; expose `starting` with load progress and restart the deadline on progress instead of using a fixed one |
+| 3 | [9. Admission control](#9-hard-limits-and-admission-control) | llama-swap `globalConcurrencyLimit`; Ollama `OLLAMA_MAX_QUEUE` | A shared semaphore rejects with 429 immediately; only an explicit bulk queue is bounded and returns 503 with `Retry-After` |
+| 4 | [3. Desired state](#3-desired-state-vs-observed-state) | Ollama `keep_alive` and preload; llama-swap `POST /api/models/pause` | `desired: always` is preload plus `keep_alive: -1`; `pause` unloads everything and rejects requests until resumed |
+| 5 | [2. Lifecycle states](#2-explicit-lifecycle-states-and-a-thermal-roster) | LocalAI `/backend/monitor`; `ollama ps` | Use a state enum and per-component memory breakdown; invalidate a stopped deployment's timers so a late timeout cannot kill its replacement |
+| 6 | [6. Entity spine](#6-entity-spine-and-refcount-with-profiles), [7. Reconciliation](#7-startup-reconciliation-and-garbage-collection) | LocalAI Activity; OCI digests (Ramalama) as a reference only | Keep an operation journal (`queued`/`running`/`failed` with reasons) and rebuild observed state from it; refcount artifacts instead of copying weights |
+| 7 | [1. Param profiles](#1-param-profiles-over-one-artifact) | llama-swap profiles (`/api/profiles`) | Render profiles as separate entries over one file; the llama-swap profile switch can later select a whole route set without regenerating the config |
+| 8 | [12. Benchmarks](#12-p50p99-benchmarks-and-a-leakcontainment-drill) | GPUStack Auto Tune; Triton Model Analyzer | Treat the run as a constrained search for the highest concurrency that meets the latency budget; write observed VRAM back and warn in `doctor` when it drifts from the prediction |
+| 9 | [8. No network](#8-no-network-by-default-configurable) | llama.cpp `--offline`; Ollama `OLLAMA_NO_CLOUD` | One switch maps to engine flags and an internal Docker network; `doctor` proves that egress is blocked |
+| 10 | [13. Fuzz the parser](#13-fuzz-the-gguf-parser) | llama.cpp `--check-tensors` | Upstream has no GGUF fuzz target; `--check-tensors` is only a deep check for a suspect file, so the property tests stay ours |
+
+What not to copy: multi-model concurrency by default (llama.cpp `--models-max 4`,
+Ollama `OLLAMA_MAX_LOADED_MODELS`), Kubernetes routing stacks (llm-d, NVIDIA
+Dynamo), cloud fallbacks and OCI model stores. They either break the
+one-model-at-a-time invariant or duplicate the plain directory layout.
+
+Primary sources checked: llama.cpp `tools/server/README.md` and
+`--help`; llama-swap `docs/config.example.yaml` and `config-schema.json`;
+the Ollama FAQ; LocalAI backend monitor and Activity docs; the GPUStack
+scheduler; the KServe V2 protocol; Triton Model Analyzer; Ramalama.
+
 ## 1. Param profiles over one artifact
 
 **Problem.** One GGUF can be useful at several context sizes, KV-cache types and
@@ -69,7 +100,11 @@ failed) or `unavailable` (engine or container is down). `state_since` and
 **Design.** The control service derives state from llama-swap `/running`, the
 last request timestamp in the Activity database, and the configured TTL. State
 is persisted in `config/data/state.json` so a restart does not lose `failed`
-reasons. Prometheus gets `llm_model_state{model,state}=1` and
+reasons. LocalAI's backend monitor is the reference shape: a numeric state
+(`ready`, `busy`, `error`) and a per-component memory breakdown. A stopped
+deployment must also drop its watchdog timers and eviction state, so a late
+timeout cannot shut down its replacement. Prometheus gets
+`llm_model_state{model,state}=1` and
 `llm_model_last_activity_timestamp_seconds`. The dashboard shows a state
 timeline. `/v1/models` metadata gains `state`.
 
@@ -107,6 +142,12 @@ desired state from the rendered config, observed state from the roster, and
 acquires the operation lock before acting. A load failure is retried with
 exponential backoff and recorded; it is not retried forever. Manual `stop` sets
 the stack desired state to `down` and pauses reconciliation until `start`.
+
+`always` is preload, not a second scheduler: send an empty request (or call the
+engine's load endpoint) and pin the model with `keep_alive: -1`. `never` means
+the model is never autoloaded. `stop` maps to llama-swap's
+`POST /api/models/pause`, which unloads everything and rejects inference until
+resumed.
 
 **Failure modes.** Two `always` models conflict with one-at-a-time; `doctor`
 must reject that configuration unless `max_loaded_models` is raised. A missing
@@ -150,6 +191,14 @@ Stable codes: `model_missing`, `gguf_invalid`, `vram_insufficient`,
 `auth_missing`, `profile_invalid`, `desired_conflict`. Exit code 0 for `ok`,
 2 for a refusal. The dashboard and agents consume the JSON; humans get a short
 table.
+
+The fit publishes a range, not a single number. `ctx_min` is the floor the
+engine may pick (`--fit-ctx`, 4096 by default), `ctx_max` is the largest context
+that fits today, and `need_bytes_min`/`need_bytes_max` follow from them. This
+mirrors llama.cpp's own `--fit` calculation, so a pinned `context` and an
+automatic one can be compared. Suggestions come from the same ordered strategy
+list (`gpu` → `partial` → `cpu`), so a refusal names the next viable step
+instead of a generic "too big".
 
 **Failure modes.** The resource snapshot may be stale; preflight uses budgets
 (total minus reserve), not instantaneous free memory. A concurrent load can
@@ -328,7 +377,9 @@ limits:
 `globalConcurrencyLimit`; the scanner emits them from policy. The control
 service exposes queue depth and rejection metrics. Admission happens before a
 cold load is triggered, so a rejected request does not start a model. Future
-per-key quotas reuse the same gate.
+per-key quotas reuse the same gate. The global limit is one shared semaphore
+that answers 429 immediately, not a hidden queue. If a bounded queue is enabled
+for bulk jobs, a full queue returns 503 with `Retry-After`.
 
 **Failure modes.** Client retry storms; unfairness between models; websocket
 sessions counting as one long request; per-profile limits interacting with
@@ -391,7 +442,11 @@ secrets.
 **Design.** The control HTTP server exposes both endpoints. Readiness checks
 have short timeouts and are cached for a few seconds. A request ID is accepted
 from `X-Request-ID` or generated. `doctor` and container healthchecks use
-`/readyz`, not `/healthz`.
+`/readyz`, not `/healthz`. The same object answers the KServe V2 aliases —
+`/v2/health/live`, `/v2/health/ready` and `/v2/models/<id>/ready` — so existing
+clients and probes work without a custom adapter. A model that is loading
+reports `starting` with progress, and the load deadline restarts on progress so
+a slow but live load is not killed.
 
 **Failure modes.** A startup race can report ready before the first scan; a
 dependency that hangs can stall the check; log volume can grow. Use timeouts,
@@ -423,7 +478,12 @@ server.sh bench --models qwen3-14b-16k --runs 5
 `nvidia-smi` or the platform equivalent, and writes `config/data/bench.json`.
 Results are also exposed as Prometheus gauges. Conditions (driver version,
 model, context, other GPU users) are recorded with the result. CI cannot run
-GPU benchmarks; this is a local acceptance step.
+GPU benchmarks; this is a local acceptance step. Observed peak VRAM and load
+time are written back into the inventory and compared with the prediction;
+`doctor` warns when the error exceeds a tolerance, which is how the fit stops
+drifting. Treat the run as a constrained search (GPUStack Auto Tune, Triton
+Model Analyzer): report the highest concurrency that meets the latency budget,
+not only peak throughput.
 
 **Failure modes.** Thermal throttling, other applications using the GPU, page
 cache making later runs faster, and model variance can distort numbers. Report

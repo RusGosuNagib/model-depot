@@ -153,6 +153,11 @@ one-sided change cannot be merged. For a local guard, run
 
 ## Roadmap
 
+First picks, in order: preflight with a machine-readable refusal, `/readyz`,
+admission control, desired state. [docs/BACKLOG.md](docs/BACKLOG.md) has a table
+of these and the upstream mechanism each one borrows (`llama.cpp --fit`, KServe
+V2 health, llama-swap limits, Ollama `keep_alive`).
+
 - Param profiles over one artifact
 - Explicit lifecycle states and a thermal roster
 - Desired state vs observed state
