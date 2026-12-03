@@ -18,25 +18,28 @@ One OpenAI-compatible endpoint at `http://<host>:8080/v1` where:
 
 ## Hard rules
 
-1. **Never commit `.env`, model weights, `config/llama-swap.yaml`,
-   `config/inventory.json` or `config/resources.json`.**
-2. **Never edit generated `config/llama-swap.yaml` by hand.** Edit
-   `MODELS_DIR/<model-id>/overrides.yaml` or `config/defaults.yaml` and run
-   `refresh`.
-3. **Never expose `/v1` to the internet.** LAN or VPN only.
-4. **Do not change `STOP_SCOPE` to `docker` or `all`** on a shared machine
-   without explicit approval: it stops infrastructure other projects may use.
-5. **Pin images.** `bootstrap` resolves a digest; keep it.
-6. **One model at a time** is a feature, not a bug. Do not add a second
-   simultaneous model unless the operator asks for it.
-7. **Documentation is bilingual.** Never change an English guide without
-   changing its Russian pair in the same commit. See the section below.
+1. **Never commit generated or machine-specific files:** `.env`, `models/`,
+   `config/llama-swap.yaml`, `config/inventory.json`, `config/resources.json`,
+   `config/api_key`, `config/data/`, `core/monitoring/prometheus/targets/*.yml`.
+2. **Never edit `config/llama-swap.yaml` by hand.** Change
+   `MODELS_DIR/<id>/overrides.yaml` or `config/defaults.yaml`, then `refresh`.
+3. **Never expose `/v1` or port `9095` to the internet.** `9095` has no auth and
+   serves `/inventory` and `/preflight`; LAN or VPN only.
+4. **Keep the API key enabled.** `bootstrap` writes it to `.env` and
+   `config/api_key`; do not start the stack with an empty `API_KEY`.
+5. **Keep `STOP_SCOPE=stack`** on shared machines. `docker`/`all` stop Docker
+   Desktop and WSL and affect other projects.
+6. **One model at a time.** Do not enable a second simultaneous model or raise
+   `max_loaded_models` unless the operator asks.
+7. **Pin images.** `bootstrap` resolves a digest into `.env`; keep it.
+8. **Documentation is bilingual.** English is canonical; update the Russian pair
+   in the same commit. See the section below.
 
 ## Documentation is bilingual
 
-Every documentation change is made in both languages in the same commit.
-English is canonical; translate it into Russian rather than rewriting the
-English from the Russian.
+Every documentation change is made in both languages in the same commit. English
+is canonical; translate it into Russian rather than rewriting the English from
+the Russian. There is no automated checker, so review the pair before committing.
 
 | English | Russian |
 | --- | --- |
@@ -50,9 +53,83 @@ English from the Russian.
 | `docs/INSTALL.md` | `docs/INSTALL.ru.md` |
 | `platforms/macos/README.md` | `platforms/macos/README.ru.md` |
 
-After editing both files, commit the English file and the Russian file in the
-same commit. There is no automated translation check: the agent is responsible
-for keeping both versions current, so review the pair before committing.
+A guide that is not listed here still keeps its `*.ru.md` sibling in sync.
+
+## Working agreement
+
+- Work on a branch and open a PR; do not push to `main`.
+- Run the dev-loop checks below before the PR. CI runs unit tests, YAML/JSON
+  validation, shellcheck, compose config, the control image build and
+  PowerShell parsing only. It never starts the stack, loads a model or touches
+  a GPU.
+- Keep `*.sh`, `*.ps1`, YAML and JSON as LF. `.gitattributes` enforces it;
+  CRLF scripts fail in containers with `\r: command not found`.
+
+## Repo map
+
+- `core/scanner/scan.py` — the only Python entrypoint. `--once` scans and
+  renders; `--serve` also serves `/health`, `/metrics`, `/inventory`,
+  `/preflight/<id>` and `/`. The control container runs
+  `--serve --interval 60`.
+- `core/scanner/fit.py` — memory fit plus `ctx_min`/`ctx_max`,
+  `need_bytes_*`, `budget_bytes`, stable `reason_code` and ordered
+  `strategies` (`gpu` → `hybrid` → `cpu`).
+- `core/scanner/preflight.py` — turns one inventory entry into the preflight
+  object. `core/scanner/gguf_meta.py` — bounded GGUF header parser.
+- `platforms/{windows,linux,macos}/` — host adapters. `*.ps1` require
+  PowerShell 5.1; `bootstrap.ps1` re-launches itself with UAC.
+- `config/defaults.yaml` — committed policy. Everything else under `config/`
+  is runtime output.
+- `compose.yaml` plus `compose.nvidia.yaml`/`compose.amd.yaml`; monitoring is
+  the `monitoring` compose profile. `opencode/opencode.jsonc` is a static
+  provider template: update its model list after `refresh`.
+
+The scanner is not an installable package. Modules import siblings by top-level
+name (`from fit import ...`); run from `core/scanner` or set `PYTHONPATH`, or
+tests fail with `ModuleNotFoundError`.
+
+## Dev loop
+
+```bash
+python3 -m unittest discover -s core/scanner/tests -t core/scanner -v
+cd core/scanner && python3 -m unittest tests.test_fit.FitTests.test_fits_gpu -v
+python3 -m py_compile core/scanner/scan.py core/scanner/fit.py \
+  core/scanner/preflight.py core/scanner/gguf_meta.py
+bash -n platforms/linux/*.sh
+shellcheck platforms/linux/*.sh          # CI installs shellcheck
+```
+
+There is no Python formatter or linter config; do not invent one.
+
+## How a scan and a request flow
+
+- `scan_once` walks `MODELS_DIR` (one directory per model; split shards
+  `*-00001-of-0000N.gguf` and `mmproj-*.gguf` stay with the model), parses
+  metadata, runs `fit_model`, renders the llama-swap config atomically and
+  writes the inventory.
+- `too_big` and `error` models stay in the inventory but are omitted from
+  llama-swap. `ctx_max` is the largest context that fits and may exceed the
+  chosen `context`; `ctx_max: 0` means nothing fits. `reason_code` is stable.
+- llama-swap watches the generated config; the control service never proxies
+  `/v1`. `refresh` runs one scan immediately (Windows also rebuilds control).
+- The scanner polls every 60s because inotify does not cross Docker bind mounts
+  on Windows. Do not replace polling with a filesystem watcher.
+- `verify` calls `/preflight/<id>` first, then cold starts, swaps and the unload
+  check. Stricter runs: `-Swaps 10` (Windows), `SWAPS=10 ... verify` (Linux).
+
+## Preflight
+
+```powershell
+.\platforms\windows\server.ps1 preflight qwen3-14b -Json
+```
+
+```bash
+./platforms/linux/server.sh preflight qwen3-14b --json
+```
+
+Exit 0 means ok, 2 means refused, 1 means the control service is unreachable.
+`GET /preflight/<id>` returns 200, 404 for `model_missing`, 409 for other
+refusals. Suggestions are derived from the fit; nothing is loaded or unloaded.
 
 ## Deploy
 
@@ -62,8 +139,7 @@ for keeping both versions current, so review the pair before committing.
 .\platforms\windows\bootstrap.ps1 -ModelsDir D:\llm\models -InstallHostExporter
 ```
 
-If it asks for a reboot, reboot and log in. The scheduled task resumes
-automatically. Then:
+If it asks for a reboot, reboot and log in: the scheduled task resumes. Then:
 
 ```powershell
 .\platforms\windows\server.ps1 doctor
@@ -80,40 +156,53 @@ automatically. Then:
 
 ## Add a model
 
-1. Download a GGUF into `MODELS_DIR/<model-id>/`. Keep one model per directory.
-2. If it is a split model, keep all shards in the directory.
-3. If it is a vision model, put `mmproj-*.gguf` next to it.
-4. If it needs tool calling, CPU-only execution, a fixed context or extra
-   flags, add `overrides.yaml` in the directory.
-5. Run `refresh`.
-6. Confirm with `GET /v1/models` that the model ID appears.
+1. Put a GGUF into `MODELS_DIR/<model-id>/`. One model per directory.
+2. Keep split shards together. Vision models need `mmproj-*.gguf` alongside.
+3. Add `overrides.yaml` for tools, CPU execution, a fixed context or extra
+   flags. Supported keys: `name`, `device` (`auto|gpu|cpu|hybrid`), `context`,
+   `kv_cache`, `tools`, `embeddings`, `rerank`, `ttl`, `gpu_layers`, `threads`,
+   `no_mmap`, `n_cpu_moe`/`cpu_moe`, `flags`.
+4. Run `refresh`; confirm the ID in `GET /v1/models` and with `preflight`.
 
 ## Acceptance criteria
 
 Run `verify`. It must report:
 
-- every model is listed by `/v1/models`;
+- every runnable model is listed by `/v1/models` and passes preflight;
 - cold start under 90 seconds per model (or the operator accepts the time);
 - 10 consecutive swaps complete without OOM;
 - `/running` is empty after `POST /api/models/unload`;
 - memory is released (no stale `llama-server` processes);
 - tool calling works for models with `tools: true`.
 
+## Platform quirks
+
+- **Windows:** Docker Desktop runs in the user session, so keep the user logged
+  in. The Docker/WSL VM RAM limit caps CPU models; set it to about 80% of host
+  RAM. NTFS bind mounts are slow and inotify does not work; polling is
+  deliberate. Use forward slashes in `MODELS_DIR`.
+- **Linux:** install `nvidia-container-toolkit` for NVIDIA. Do not run the
+  stack as root on shared hosts. `server.sh install-service` adds systemd.
+- **macOS:** experimental. Docker cannot use Metal, so `llama-swap` and
+  `llama-server` run natively and Docker is monitoring-only. Follow
+  `platforms/macos/README.md`.
+
 ## When something fails
 
 - **Model will not load:** `GET /logs/stream/upstream`, then
   `docs/TROUBLESHOOTING.md`.
-- **OOM:** check the fit verdict in `config/inventory.json`; lower `context`,
-  reduce `gpu_layers`, or set `device: cpu`.
+- **OOM:** read `reason_code` and `strategies` in `config/inventory.json`;
+  lower `context`, reduce `gpu_layers`, or set `device: cpu`.
 - **New model does not appear:** check the scanner logs
-  (`docker compose logs control`), the directory name, and the `.gguf`
-  extension.
+  (`docker compose logs control`), the directory name, the `.gguf` extension
+  and whether the verdict is `too_big`/`error`.
 - **Slow cold start:** see the NTFS bind-mount section in
   `docs/TROUBLESHOOTING.md`.
 
 ## Do not
 
 - Do not write a model list by hand.
+- Do not edit or commit generated config.
 - Do not enable a second model to "make it faster".
 - Do not disable the API key.
 - Do not run the stack as `root` on Linux hosts shared with other users.
