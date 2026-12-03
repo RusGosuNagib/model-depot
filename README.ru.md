@@ -139,8 +139,8 @@ docs/          матрица платформ, гайд по моделям, tr
 
 ## Документация
 
-- [docs/PLATFORMS.md](docs/PLATFORMS.md) — матрица платформ и адаптеры хоста.
-- [docs/ADDING-A-MODEL.md](docs/ADDING-A-MODEL.md) — структура папок и overrides.
-- [docs/MONITORING.md](docs/MONITORING.md) — Prometheus, Grafana, Loki, per-model метрики.
-- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — OOM, медленная загрузка, инструменты.
+- [docs/PLATFORMS.ru.md](docs/PLATFORMS.ru.md) — матрица платформ и адаптеры хоста.
+- [docs/ADDING-A-MODEL.ru.md](docs/ADDING-A-MODEL.ru.md) — структура папок и overrides.
+- [docs/MONITORING.ru.md](docs/MONITORING.ru.md) — Prometheus, Grafana, Loki, per-model метрики.
+- [docs/TROUBLESHOOTING.ru.md](docs/TROUBLESHOOTING.ru.md) — OOM, медленная загрузка, инструменты.
 - [AGENTS.md](AGENTS.md) — runbook для агента, который обслуживает сервер.

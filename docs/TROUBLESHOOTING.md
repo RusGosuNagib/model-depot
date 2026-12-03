@@ -1,5 +1,7 @@
 # Troubleshooting
 
+**English** | [Русский](TROUBLESHOOTING.ru.md)
+
 ## A model does not appear in /v1/models
 
 1. Check the directory name and that the file ends in `.gguf`.

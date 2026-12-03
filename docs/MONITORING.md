@@ -1,5 +1,7 @@
 # Monitoring
 
+**English** | [Русский](MONITORING.ru.md)
+
 The `monitoring` compose profile adds Prometheus, Grafana, Loki and Alloy.
 cAdvisor is a separate `cadvisor` profile.
 

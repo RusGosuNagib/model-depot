@@ -1,0 +1,99 @@
+# Добавление модели
+
+[English](ADDING-A-MODEL.md) | **Русский**
+
+Файловая система — источник правды. Списка моделей, который надо править, нет.
+
+## Структура папок
+
+```
+MODELS_DIR/
+  qwen3-14b/
+    Qwen3-14B-Q4_K_M.gguf
+    overrides.yaml            # необязательно
+  inkling-2-mini/
+    inkling-2-mini-IQ2_XXS.gguf
+  vision-model/
+    model-Q4_K_M.gguf
+    mmproj-model-f16.gguf     # определяется как vision projector
+  split-model/
+    model-00001-of-00004.gguf
+    model-00002-of-00004.gguf
+    ...
+```
+
+Правила:
+
+- Имя папки становится ID модели (`qwen3-14b`).
+- Одна модель на папку. Несколько несвязанных GGUF в одной папке получают ID
+  вида `dir--stem`.
+- Split-шарды определяются по `-00001-of-00004.gguf`; в `llama-server`
+  передаётся только первый шард.
+- `mmproj*.gguf` автоматически цепляется как `--mmproj`.
+- Файлы прямо в `MODELS_DIR` тоже находятся; ID — имя файла без расширения.
+
+## overrides.yaml
+
+```yaml
+name: Qwen3 14B
+device: auto            # auto | gpu | cpu | hybrid
+context: 16384          # зафиксировать контекст вместо автоподбора
+gpu_layers: 99          # device: gpu или hybrid
+n_cpu_moe: 20           # device: hybrid, для MoE-моделей
+threads: 12             # device: cpu
+no_mmap: true           # device: cpu
+kv_cache: q8_0          # f16 | q8_0 | q4_0 | ...
+tools: true             # добавляет --jinja и заявляет поддержку инструментов
+embeddings: false       # добавляет --embeddings
+rerank: false           # добавляет --reranking
+ttl: 1800               # секунды простоя
+flags:                  # дополнительные флаги llama-server, как есть
+  - "--flash-attn"
+```
+
+`device: auto` — значение по умолчанию: сканер предпочитает GPU (возможно, с
+меньшим контекстом), затем CPU, затем ставит `too_big`.
+
+## Вердикты fit
+
+| Вердикт | Значение |
+| --- | --- |
+| `fits` | работает на GPU с выбранным контекстом |
+| `slow` | не влезает в VRAM; работает на CPU |
+| `forced` | запрошен `device: cpu` |
+| `hybrid` | запрошен `device: hybrid` |
+| `too_big` | не влезает ни в VRAM, ни в RAM на минимальном контексте |
+| `error` | не удалось прочитать метаданные GGUF |
+
+Модель `too_big` не добавляется в llama-swap. Она остаётся в инвентаре и в
+control-дашборде.
+
+## Refresh и verify
+
+```bash
+# Windows
+.\platforms\windows\server.ps1 refresh
+
+# Linux
+./platforms/linux/server.sh refresh
+```
+
+Сканер также опрашивает папку каждые 60 секунд. Новый файл появляется в
+`GET /v1/models` без рестарта контейнеров.
+
+```bash
+curl -s http://HOST:8080/v1/models -H "Authorization: Bearer $API_KEY"
+```
+
+## Модели только на CPU
+
+Поставь `device: cpu`. На Windows модель работает внутри Docker/WSL-виртуалки,
+поэтому лимит памяти VM должен быть достаточно большим. На Linux используется
+память контейнера. Сканер учитывает KV-кэш и оверхед, но не может изменить лимит
+VM; `doctor` показывает его.
+
+## Tool calling
+
+По умолчанию `tools: false`. Ставь `tools: true` для моделей, которые точно
+умеют вызывать инструменты. Тогда сканер добавляет `--jinja` и заявляет
+возможность в `/v1/models`. Проверь это из OpenCode, прежде чем полагаться.

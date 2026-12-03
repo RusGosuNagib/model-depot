@@ -1,5 +1,7 @@
 # Platforms
 
+**English** | [Русский](PLATFORMS.ru.md)
+
 The repository has three layers:
 
 1. **`core/`** — OS-neutral: scanner, compose, monitoring, OpenCode template.

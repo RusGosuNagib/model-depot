@@ -1,5 +1,7 @@
 # Adding a model
 
+**English** | [Русский](ADDING-A-MODEL.ru.md)
+
 The filesystem is the source of truth. There is no model list to edit.
 
 ## Layout
