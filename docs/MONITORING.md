@@ -53,7 +53,8 @@ direct proxy to the model process, so dynamic ports are irrelevant.
 `llama-swap` writes request rows to `/data/metrics.db` (SQLite) when `store.path`
 is set. The control reads it read-only and exposes cumulative aggregates:
 requests by model/task/status, input/output/cache/reasoning tokens, total
-duration and average decode tok/s.
+duration and average decode tok/s. Activity rows never contain prompt or
+completion text; that lives only in the optional capture database below.
 
 ## Dashboards
 
@@ -85,10 +86,41 @@ Desktop (Windows/macOS) cAdvisor often reports partial data; leave
 
 - Prometheus: 30 days.
 - Loki: 14 days.
+- Docker logs: 20 MB × 3 files per service. The limit is defined once in
+  `compose.yaml` (`x-logging`) and every service uses it; do not override it
+  per service.
+- Persisted request captures: `CAPTURE_RETENTION_HOURS` (24 by default). The
+  control deletes older rows from `/data/metrics_captures.db` on each scan.
 
-Disk usage depends on request volume and log verbosity. `logToStdout` includes
-the `http` stream by default; drop it in the generated config if access logs are
-too noisy.
+## Logs and captures
+
+The generated llama-swap config uses `logToStdout: "proxy,http"` and
+`captureBuffer: 0`. Proxy and access logs are enough to see swaps and status
+codes; upstream engine output is not copied to stdout and request/response
+captures are disabled.
+
+Captures store prompt and completion text. Enable them only while debugging, by
+setting a positive buffer and a retention period in `.env`:
+
+```bash
+CAPTURE_BUFFER_MB=32
+CAPTURE_RETENTION_HOURS=24
+```
+
+Recreate the control container so it reads the new environment, then `refresh`.
+With captures enabled the generated config contains `captureBuffer: 32` and
+`store.persistCaptures: true`, and captures are written to
+`/data/metrics_captures.db`. The control prunes rows older than the retention
+period even after captures are disabled again. Startup announces the state in
+the control log:
+
+```json
+{"ts":"2026-12-03T12:00:00Z","level":"info","component":"control","op":"startup","capture":"off","capture_buffer_mb":0,"capture_retention_hours":24,"capture_persist":false}
+```
+
+Set `CAPTURE_BUFFER_MB=0` and recreate the control container when debugging is
+finished. To erase captures immediately, stop the stack and delete
+`config/data/metrics_captures.db*` instead of waiting for retention.
 
 ## Control logs
 
@@ -101,9 +133,9 @@ it and Alloy ships it to Loki. There are no human-readable control lines.
 
 - `ts`, `level`, `component` and `op` are always present; the rest is context:
   `model`, `request_id`, `code`, `duration_ms`, `verdict`, `reason_code`.
-- `op` is `scan`, `scan.model`, `serve`, `http`, or a failure such as
-  `scan_failed`, `gguf_unreadable`, `config_read_failed`,
-  `activity_read_failed`.
+- `op` is `startup`, `scan`, `scan.model`, `serve`, `http`, `capture_prune`,
+  or a warning/failure such as `capture_disabled`, `scan_failed`,
+  `gguf_unreadable`, `config_read_failed`, `activity_read_failed`.
 - Every HTTP request logs `op: http` with `path`, `status`, `duration_ms` and
   `request_id`. The request ID comes from `X-Request-ID` or is generated; the
   same value is returned in the response header.

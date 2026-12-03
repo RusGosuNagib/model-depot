@@ -92,6 +92,14 @@ can serve a request.
 verdict is `too_big` or `error`; read `reason_code` in `config/inventory.json`
 and run `preflight <id>` for suggestions.
 
+## Captures fill disk or contain sensitive prompts
+
+Captures are off by default. If they were enabled for debugging, set
+`CAPTURE_BUFFER_MB=0` in `.env` and recreate the control container. Existing
+rows age out after `CAPTURE_RETENTION_HOURS` (24 by default); to erase them
+immediately, stop the stack and delete `config/data/metrics_captures.db*`.
+Never copy capture contents into an issue or a log.
+
 ## Metrics are empty
 
 - Check `curl http://HOST:9095/metrics`.

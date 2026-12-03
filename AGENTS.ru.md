@@ -37,6 +37,9 @@
    сохраняй его.
 8. **Документация двуязычная.** Английская версия каноническая; обновляй
    русскую пару в том же коммите. Смотри раздел ниже.
+9. **Держи capture запросов выключенными вне отладки.** Capture содержат текст
+   промптов и ответов. Включай их только с `CAPTURE_BUFFER_MB` и
+   `CAPTURE_RETENTION_HOURS`, а после отладки выключай.
 
 ## Двуязычная документация
 
@@ -134,6 +137,22 @@ shellcheck platforms/linux/*.sh          # CI ставит shellcheck
 - `verify` сначала вызывает `/preflight/<id>`, затем холодные старты, свопы и
   проверку выгрузки. Строже: `-Swaps 10` (Windows), `SWAPS=10 ... verify`
   (Linux).
+
+## Логи и capture
+
+- Логи control — по одному JSON-объекту на строку. `Authorization`, `api_key`,
+  `token` и `password` редактируются; тела запросов и ответов и промпты не
+  логируются. Docker хранит 20 МБ × 3 файла на сервис через `x-logging`.
+- Сгенерированный конфиг llama-swap ставит `logToStdout: "proxy,http"` и
+  `captureBuffer: 0`. Вывод upstream-движка не копируется в stdout, capture
+  выключены.
+- Capture включаются явно: задай положительный `CAPTURE_BUFFER_MB` и
+  `CAPTURE_RETENTION_HOURS` (по умолчанию 24) в `.env`, затем пересоздай
+  control. В стартовом логе `op: startup` и `capture: on|off`; сохранённые
+  capture лежат в `/data/metrics_captures.db`, старые строки удаляются при
+  каждом скане.
+- После отладки поставь `CAPTURE_BUFFER_MB=0` и пересоздай control. Никогда не
+  вставляй сохранённые промпты в логи, issues или PR.
 
 ## Preflight
 

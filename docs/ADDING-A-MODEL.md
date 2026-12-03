@@ -135,6 +135,24 @@ The scanner also polls every 60 seconds. A new file appears at
 curl -s http://HOST:8080/v1/models -H "Authorization: Bearer $API_KEY"
 ```
 
+## Capturing requests while debugging a model
+
+Request/response captures are off by default: the generated config sets
+`captureBuffer: 0`, so prompt and completion text is not written under `/data`.
+To inspect what llama-swap sends to a model, opt in with a bounded buffer and a
+retention period in `.env`:
+
+```bash
+CAPTURE_BUFFER_MB=32
+CAPTURE_RETENTION_HOURS=24
+```
+
+Recreate the control container (`docker compose up -d control`), run `refresh`,
+then open the Activity page in `/ui`. Captures are stored in
+`/data/metrics_captures.db`; the control deletes rows older than the retention
+period. Set `CAPTURE_BUFFER_MB=0` and recreate the control container when you
+are done. Do not leave captures enabled or paste captured prompts into issues.
+
 ## CPU-only models
 
 Set `device: cpu`. On Windows the model runs inside the Docker/WSL VM, so the

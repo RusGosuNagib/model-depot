@@ -34,6 +34,9 @@ One OpenAI-compatible endpoint at `http://<host>:8080/v1` where:
 7. **Pin images.** `bootstrap` resolves a digest into `.env`; keep it.
 8. **Documentation is bilingual.** English is canonical; update the Russian pair
    in the same commit. See the section below.
+9. **Keep request captures off outside debugging.** Captures contain prompt and
+   completion text. Enable them only with `CAPTURE_BUFFER_MB` plus
+   `CAPTURE_RETENTION_HOURS`, and turn them back off when finished.
 
 ## Documentation is bilingual
 
@@ -126,6 +129,21 @@ There is no Python formatter or linter config; do not invent one.
   on Windows. Do not replace polling with a filesystem watcher.
 - `verify` calls `/preflight/<id>` first, then cold starts, swaps and the unload
   check. Stricter runs: `-Swaps 10` (Windows), `SWAPS=10 ... verify` (Linux).
+
+## Logs and captures
+
+- Control logs are one JSON object per line. `Authorization`, `api_key`, `token`
+  and `password` are redacted; request/response bodies and prompts are never
+  logged. Docker keeps 20 MB × 3 files per service via `x-logging`.
+- The generated llama-swap config sets `logToStdout: "proxy,http"` and
+  `captureBuffer: 0`. Upstream engine output is not copied to stdout, and
+  captures are off.
+- Captures are opt-in: set `CAPTURE_BUFFER_MB` to a positive value and
+  `CAPTURE_RETENTION_HOURS` (24 by default) in `.env`, then recreate control.
+  The startup log has `op: startup` and `capture: on|off`; persisted captures
+  go to `/data/metrics_captures.db` and older rows are pruned on each scan.
+- After debugging set `CAPTURE_BUFFER_MB=0` and recreate control. Never paste
+  captured prompts into logs, issues or PRs.
 
 ## Preflight
 
