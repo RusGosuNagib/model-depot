@@ -4,7 +4,7 @@
     {
       "source": "README.md",
       "translation": "README.ru.md",
-      "source_sha256": "4cb27ab128c56e3b7ae1fdeb57d31fc815210e8ed29315a46efcfa3c933d6c18"
+      "source_sha256": "5013978c0062605fd06c6fb7a5aadce3ffd69b43b9afeb13bdf0f83992d5431e"
     },
     {
       "source": "AGENTS.md",
@@ -34,7 +34,7 @@
     {
       "source": "docs/BACKLOG.md",
       "translation": "docs/BACKLOG.ru.md",
-      "source_sha256": "7fe8f62daea49081bcd521477020e5ed458f6971b92063e6e524d0d2067de6cf"
+      "source_sha256": "8f9534390e0861f5a2c7a37631e42be4809ef12ad5ad3903f7a1b9a290b0e8dd"
     },
     {
       "source": "docs/INSTALL.md",

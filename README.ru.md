@@ -155,6 +155,11 @@ docs/          матрица платформ, гайд по моделям, tr
 
 ## Планы
 
+Первые в очереди: preflight с машинно-читаемым отказом, `/readyz`, admission
+control, desired state. В [docs/BACKLOG.ru.md](docs/BACKLOG.ru.md) есть таблица
+этих пунктов и upstream-механизм, который каждый заимствует (`llama.cpp --fit`,
+health из KServe V2, лимиты llama-swap, `keep_alive` у Ollama).
+
 - Профили параметров поверх одного артефакта
 - Явные состояния жизненного цикла и thermal roster
 - Desired state vs observed state
