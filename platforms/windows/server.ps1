@@ -209,9 +209,7 @@ function Write-Resources {
 "@
     Write-Utf8NoBom (Join-Path $targetsDir "host.yml") $hostTarget
 
-    if ($ApiKey) {
-        Write-Utf8NoBom (Join-Path $RepoRoot "config\api_key") $ApiKey
-    }
+    Write-Utf8NoBom (Join-Path $RepoRoot "config\api_key") $ApiKey
 
     $gpuLabel = if ($gpu) { "$($gpu.name), $([math]::Round($gpu.memory_total_bytes / 1GB, 1)) GB" } else { "no NVIDIA GPU" }
     Write-Step "resources: RAM budget $([math]::Round($budget / 1GB, 1)) GB, GPU $gpuLabel"

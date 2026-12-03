@@ -121,9 +121,7 @@ EOF
     instance: linux-host
 EOF
 
-  if [[ -n "$API_KEY" ]]; then
-    printf '%s' "$API_KEY" > config/api_key
-  fi
+  printf '%s' "$API_KEY" > config/api_key
 
   log "resources: RAM budget $((budget / 1024 / 1024 / 1024)) GB, GPU $(if [[ "$gpu_json" != "null" ]]; then echo nvidia; else echo none; fi)"
 }

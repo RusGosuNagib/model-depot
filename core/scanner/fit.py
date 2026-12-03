@@ -47,6 +47,10 @@ def kv_bytes(meta: dict[str, Any], context: int, kv_type: str = "q8_0") -> int:
 
 
 def _context_candidates(max_context: int, min_context: int) -> list[int]:
+    if max_context <= 0:
+        return [min_context]
+    if max_context <= min_context:
+        return [max_context]
     candidates = []
     for value in (max_context, 24576, 16384, 12288, 8192, 6144, 4096):
         if value <= max_context and value >= min_context and value not in candidates:
@@ -90,7 +94,7 @@ def fit_model(
     max_context = int(override.get("context") or defaults.get("max_context") or 32768)
     train_context = int(meta.get("context_length") or max_context)
     max_context = min(max_context, train_context) if train_context else max_context
-    min_context = int(defaults.get("min_context") or 4096)
+    min_context = min(int(defaults.get("min_context") or 4096), max_context)
 
     requested = str(override.get("device") or "auto").lower()
     if requested not in {"auto", "gpu", "cpu", "hybrid"}:
