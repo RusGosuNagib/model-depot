@@ -289,6 +289,9 @@ def render_config(
                 "model_depot": {
                     "device": model["device"],
                     "context": model["context"],
+                    "ctx_min": model.get("ctx_min", 0),
+                    "ctx_max": model.get("ctx_max", 0),
+                    "reason_code": model.get("reason_code", ""),
                     "quant": model["quant"],
                     "size_bytes": model["size_bytes"],
                     "verdict": model["verdict"],
@@ -394,6 +397,13 @@ def scan_once(
                 "ram_need_bytes": 0,
                 "verdict": "error",
                 "reason": meta_error,
+                "reason_code": "gguf_unreadable",
+                "ctx_min": 0,
+                "ctx_max": 0,
+                "need_bytes_min": 0,
+                "need_bytes_max": 0,
+                "budget_bytes": 0,
+                "strategies": [],
             }
             cmd = ""
         else:
@@ -404,9 +414,14 @@ def scan_once(
                 else ""
             )
 
+        range_text = (
+            f" ({decision['ctx_min']}-{decision['ctx_max']})"
+            if decision["ctx_max"]
+            else ""
+        )
         description = (
             f"{quant or '?'} | {size / GIB:.1f} GiB | {decision['device']} | "
-            f"ctx {decision['context']} | {decision['verdict']}"
+            f"ctx {decision['context']}{range_text} | {decision['verdict']}"
         )
         models.append(
             {
@@ -420,9 +435,16 @@ def scan_once(
                 "device": decision["device"],
                 "verdict": decision["verdict"],
                 "reason": decision["reason"],
+                "reason_code": decision["reason_code"],
+                "ctx_min": decision["ctx_min"],
+                "ctx_max": decision["ctx_max"],
+                "need_bytes_min": decision["need_bytes_min"],
+                "need_bytes_max": decision["need_bytes_max"],
+                "budget_bytes": decision["budget_bytes"],
                 "kv_bytes": decision["kv_bytes"],
                 "vram_need_bytes": decision["vram_need_bytes"],
                 "ram_need_bytes": decision["ram_need_bytes"],
+                "strategies": decision["strategies"],
                 "tools": tools,
                 "ttl": ttl,
                 "cmd": cmd,
@@ -453,7 +475,8 @@ def scan_once(
     for model in models:
         log(
             f"  {model['id']}: {model['size_bytes'] / GIB:.1f} GiB, "
-            f"{model['device']}, ctx {model['context']}, {model['verdict']}"
+            f"{model['device']}, ctx {model['context']}, {model['verdict']} "
+            f"({model['reason_code']})"
         )
     return inventory
 
@@ -649,13 +672,16 @@ class AppState:
         rows = []
         for model in models:
             loaded = running.get(model.get("id")) == "ready"
+            context = str(model.get("context"))
+            if model.get("ctx_max"):
+                context = f"{context} ({model.get('ctx_min')}-{model.get('ctx_max')})"
             rows.append(
                 "<tr>"
                 f"<td>{html.escape(str(model.get('id')))}</td>"
                 f"<td>{int(model.get('size_bytes') or 0) / GIB:.1f} GiB</td>"
                 f"<td>{html.escape(str(model.get('quant') or '?'))}</td>"
                 f"<td>{html.escape(str(model.get('device')))}</td>"
-                f"<td>{html.escape(str(model.get('context')))}</td>"
+                f"<td>{html.escape(context)}</td>"
                 f"<td>{'yes' if loaded else 'no'}</td>"
                 f"<td>{html.escape(str(model.get('verdict')))}</td>"
                 "</tr>"

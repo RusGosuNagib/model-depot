@@ -60,6 +60,101 @@ def _context_candidates(max_context: int, min_context: int) -> list[int]:
     return candidates
 
 
+def _need(
+    meta: dict[str, Any],
+    size_bytes: int,
+    context: int,
+    kv_type: str,
+    overhead: int,
+) -> int:
+    return int(size_bytes) + kv_bytes(meta, context, kv_type) + int(overhead)
+
+
+def max_fitting_context(
+    meta: dict[str, Any],
+    size_bytes: int,
+    budget_bytes: int,
+    overhead_bytes: int,
+    kv_type: str,
+    max_context: int,
+) -> int:
+    """Largest context whose weights and KV cache fit the budget.
+
+    The KV cache grows linearly with the context, so the answer is a
+    division rather than a search. Returns 0 when even the weights do not
+    fit; callers compare it with the minimum context.
+    """
+    available = int(budget_bytes) - int(size_bytes) - int(overhead_bytes)
+    if available <= 0:
+        return 0
+    per_token = kv_bytes(meta, 1, kv_type)
+    if per_token <= 0:
+        return max_context
+    return max(0, min(max_context, available // per_token))
+
+
+def _strategy(
+    device: str,
+    budget_bytes: int,
+    meta: dict[str, Any],
+    size_bytes: int,
+    overhead_bytes: int,
+    kv_type: str,
+    min_context: int,
+    max_context: int,
+    unavailable_code: str,
+    short_code: str,
+) -> dict[str, Any]:
+    """Evaluate one placement option over its own budget."""
+    need_min = _need(meta, size_bytes, min_context, kv_type, overhead_bytes)
+    if budget_bytes <= 0:
+        return {
+            "device": device,
+            "auto": device in {"gpu", "cpu"},
+            "budget_bytes": 0,
+            "fits": False,
+            "ctx_min": min_context,
+            "ctx_max": 0,
+            "need_bytes_min": need_min,
+            "need_bytes_max": 0,
+            "reason_code": unavailable_code,
+        }
+
+    ctx_max = max_fitting_context(
+        meta, size_bytes, budget_bytes, overhead_bytes, kv_type, max_context
+    )
+    # Guard against rounding in the per-token division: report a context only
+    # when the full estimate for it fits.
+    while ctx_max >= min_context and _need(
+        meta, size_bytes, ctx_max, kv_type, overhead_bytes
+    ) > int(budget_bytes):
+        ctx_max -= 1
+    fits = ctx_max >= min_context
+    if not fits:
+        ctx_max = 0
+    return {
+        "device": device,
+        "auto": device in {"gpu", "cpu"},
+        "budget_bytes": int(budget_bytes),
+        "fits": fits,
+        "ctx_min": min_context,
+        "ctx_max": ctx_max,
+        "need_bytes_min": need_min,
+        "need_bytes_max": _need(meta, size_bytes, ctx_max, kv_type, overhead_bytes)
+        if ctx_max
+        else 0,
+        "reason_code": "fits" if fits else short_code,
+    }
+
+
+def _pick_context(candidates: list[int], ctx_max: int, min_context: int) -> int:
+    """Prefer a round candidate that still leaves headroom."""
+    for context in candidates:
+        if context <= ctx_max:
+            return context
+    return min_context
+
+
 def fit_model(
     meta: dict[str, Any],
     size_bytes: int,
@@ -70,7 +165,9 @@ def fit_model(
     """Choose device and context for one model.
 
     Returns a dict with: device, context, kv_bytes, vram_need_bytes,
-    ram_need_bytes, verdict, reason.
+    ram_need_bytes, verdict, reason, reason_code, ctx_min, ctx_max,
+    need_bytes_min, need_bytes_max, budget_bytes and the evaluated
+    ``strategies``.
     """
     override = override or {}
     memory_model = str(resources.get("memory_model") or "discrete")
@@ -102,7 +199,58 @@ def fit_model(
 
     candidates = _context_candidates(max_context, min_context)
 
-    def result(context: int, device: str, verdict: str, reason: str) -> dict[str, Any]:
+    gpu_budget = vram_budget
+    cpu_budget = ram_budget
+    hybrid_budget = vram_budget + ram_budget if vram_budget and ram_budget else 0
+
+    strategies = [
+        _strategy(
+            "gpu",
+            gpu_budget,
+            meta,
+            size_bytes,
+            overhead,
+            kv_type,
+            min_context,
+            max_context,
+            "no_accelerator",
+            "insufficient_vram",
+        ),
+        _strategy(
+            "hybrid",
+            hybrid_budget,
+            meta,
+            size_bytes,
+            overhead,
+            kv_type,
+            min_context,
+            max_context,
+            "no_accelerator",
+            "insufficient_total_memory",
+        ),
+        _strategy(
+            "cpu",
+            cpu_budget,
+            meta,
+            size_bytes,
+            overhead,
+            kv_type,
+            min_context,
+            max_context,
+            "no_ram_budget",
+            "insufficient_ram",
+        ),
+    ]
+    by_device = {item["device"]: item for item in strategies}
+
+    def result(
+        context: int,
+        device: str,
+        verdict: str,
+        reason: str,
+        reason_code: str,
+        strategy: dict[str, Any],
+    ) -> dict[str, Any]:
         kv = kv_bytes(meta, context, kv_type)
         need = int(size_bytes) + kv + overhead
         return {
@@ -113,38 +261,68 @@ def fit_model(
             "ram_need_bytes": need,
             "verdict": verdict,
             "reason": reason,
+            "reason_code": reason_code,
+            "ctx_min": min_context,
+            "ctx_max": strategy["ctx_max"],
+            "need_bytes_min": strategy["need_bytes_min"],
+            "need_bytes_max": strategy["need_bytes_max"],
+            "budget_bytes": strategy["budget_bytes"],
+            "strategies": strategies,
         }
 
     # Prefer GPU even if it means a smaller context: GPU inference is much
     # faster than CPU, so do not fall back to CPU at a larger context until
     # every GPU context has been tried.
-    if requested in {"auto", "gpu"} and vram_budget:
-        for context in candidates:
-            kv = kv_bytes(meta, context, kv_type)
-            if int(size_bytes) + kv + overhead <= vram_budget:
-                return result(context, "gpu", "fits", f"fits VRAM at {context} tokens")
+    gpu = by_device["gpu"]
+    if requested in {"auto", "gpu"} and gpu["fits"]:
+        context = _pick_context(candidates, gpu["ctx_max"], min_context)
+        return result(
+            context,
+            "gpu",
+            "fits",
+            f"fits VRAM up to {gpu['ctx_max']} tokens",
+            "fits_vram",
+            gpu,
+        )
 
-    if requested in {"auto", "cpu"} and ram_budget:
-        for context in candidates:
-            kv = kv_bytes(meta, context, kv_type)
-            if int(size_bytes) + kv + overhead <= ram_budget:
-                return result(
-                    context,
-                    "cpu",
-                    "slow" if requested == "auto" else "forced",
-                    f"does not fit VRAM, fits RAM at {context} tokens",
-                )
+    cpu = by_device["cpu"]
+    if requested in {"auto", "cpu"} and cpu["fits"]:
+        context = _pick_context(candidates, cpu["ctx_max"], min_context)
+        if requested == "cpu":
+            return result(
+                context,
+                "cpu",
+                "forced",
+                f"forced CPU up to {cpu['ctx_max']} tokens",
+                "forced_cpu",
+                cpu,
+            )
+        return result(
+            context,
+            "cpu",
+            "slow",
+            (
+                f"no GPU; fits RAM up to {cpu['ctx_max']} tokens"
+                if gpu["budget_bytes"] == 0
+                else f"does not fit VRAM, fits RAM up to {cpu['ctx_max']} tokens"
+            ),
+            "fits_ram_only",
+            cpu,
+        )
 
-    if requested == "hybrid":
-        for context in candidates:
-            kv = kv_bytes(meta, context, kv_type)
-            if int(size_bytes) + kv + overhead <= vram_budget + ram_budget:
-                return result(
-                    context,
-                    "hybrid",
-                    "hybrid",
-                    "forced hybrid; verify flags against free memory",
-                )
+    # Hybrid is opt-in: without per-layer sizes the estimate can only promise
+    # that the total memory is large enough, not that the split is safe.
+    hybrid = by_device["hybrid"]
+    if requested == "hybrid" and hybrid["fits"]:
+        context = _pick_context(candidates, hybrid["ctx_max"], min_context)
+        return result(
+            context,
+            "hybrid",
+            "hybrid",
+            "forced hybrid; verify flags against free memory",
+            "forced_hybrid",
+            hybrid,
+        )
 
     fallback_context = min_context
     kv = kv_bytes(meta, fallback_context, kv_type)
@@ -156,4 +334,11 @@ def fit_model(
         "ram_need_bytes": int(size_bytes) + kv + overhead,
         "verdict": "too_big",
         "reason": "does not fit VRAM or RAM at the minimum context",
+        "reason_code": "insufficient_memory",
+        "ctx_min": min_context,
+        "ctx_max": 0,
+        "need_bytes_min": _need(meta, size_bytes, fallback_context, kv_type, overhead),
+        "need_bytes_max": 0,
+        "budget_bytes": 0,
+        "strategies": strategies,
     }

@@ -68,6 +68,14 @@ flags:                  # дополнительные флаги llama-server, 
 Модель `too_big` не добавляется в llama-swap. Она остаётся в инвентаре и в
 control-дашборде.
 
+Каждое решение также несёт машинно-читаемый диапазон: `ctx_min`, `ctx_max`,
+`need_bytes_min`, `need_bytes_max`, `budget_bytes`, `reason_code` и список
+`strategies` с записью на каждый вариант размещения (`gpu`, `hybrid`, `cpu`).
+`ctx_max` — наибольший контекст, который влезает в выбранный бюджет, поэтому
+он может быть больше выбранного `context`; если не влезает ничего, он равен
+`0`. `reason_code` использует стабильные значения: `fits_vram`,
+`fits_ram_only`, `forced_cpu`, `insufficient_memory`, `no_accelerator`.
+
 ## Refresh и verify
 
 ```bash

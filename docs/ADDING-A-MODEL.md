@@ -69,6 +69,14 @@ context), then CPU, then reports `too_big`.
 A `too_big` model is not added to llama-swap. It still appears in the inventory
 and in the control dashboard.
 
+Every decision also carries a machine-readable range: `ctx_min`, `ctx_max`,
+`need_bytes_min`, `need_bytes_max`, `budget_bytes`, `reason_code` and a
+`strategies` list with one entry per placement (`gpu`, `hybrid`, `cpu`).
+`ctx_max` is the largest context that fits the selected budget, so it can be
+larger than the chosen `context`; it is `0` when nothing fits. `reason_code`
+uses stable values such as `fits_vram`, `fits_ram_only`, `forced_cpu`,
+`insufficient_memory` and `no_accelerator`.
+
 ## Refresh and verify
 
 ```bash
