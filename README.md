@@ -1,5 +1,7 @@
 # LLM Roundhouse
 
+**English** | [Русский](README.ru.md)
+
 A portable, self-hosted model depot: one OpenAI-compatible endpoint that starts
 models on demand, keeps exactly one loaded, unloads idle models, discovers new
 GGUF files automatically, and exposes metrics and a dashboard.
@@ -55,8 +57,9 @@ cd llm-roundhouse
 
 `bootstrap.ps1` installs WSL2 and Docker Desktop if they are missing, verifies
 GPU passthrough, resolves the image digest, generates `.env`, starts the stack,
-runs `verify`, and creates desktop shortcuts. Reboots may be required; the
-script resumes itself with a scheduled task.
+and creates desktop shortcuts. Add `-Verify` to run the acceptance checks once at
+least one model is present. Reboots may be required; the script resumes itself
+with a scheduled task.
 
 Then add a model:
 
