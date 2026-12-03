@@ -208,8 +208,8 @@ def build_cmd(
     override: dict[str, Any],
     defaults: dict[str, Any],
 ) -> str:
-    main_rel = entry["main"].relative_to(models_root)
-    model_path = str(Path(mount) / main_rel)
+    main_rel = entry["main"].relative_to(models_root).as_posix()
+    model_path = f"{str(mount).rstrip('/\\')}/{main_rel}"
 
     parts = [binary, "--port", "${PORT}", "-m", _quote(model_path)]
 
@@ -238,8 +238,8 @@ def build_cmd(
         parts += ["-ctk", kv_cache, "-ctv", kv_cache]
 
     if entry.get("mmproj"):
-        mmproj_rel = entry["mmproj"].relative_to(models_root)
-        parts += ["--mmproj", _quote(str(Path(mount) / mmproj_rel))]
+        mmproj_rel = entry["mmproj"].relative_to(models_root).as_posix()
+        parts += ["--mmproj", _quote(f"{str(mount).rstrip('/\\')}/{mmproj_rel}")]
 
     if override.get("tools"):
         parts.append("--jinja")
@@ -405,8 +405,8 @@ def scan_once(
             )
 
         description = (
-            f"{quant or '?'} · {size / GIB:.1f} GiB · {decision['device']} · "
-            f"ctx {decision['context']} · {decision['verdict']}"
+            f"{quant or '?'} | {size / GIB:.1f} GiB | {decision['device']} | "
+            f"ctx {decision['context']} | {decision['verdict']}"
         )
         models.append(
             {
