@@ -54,7 +54,8 @@ Prometheus скрейпит эти таргеты напрямую. В спис�
 `llama-swap` пишет строки запросов в `/data/metrics.db` (SQLite), когда задан
 `store.path`. Control читает её read-only и отдаёт накопленные агрегаты:
 запросы по модели/задаче/статусу, input/output/cache/reasoning токены, суммарную
-длительность и средний decode tok/s.
+длительность и средний decode tok/s. В строках Activity нет текста промптов или
+ответов; он бывает только в опциональной базе capture, описанной ниже.
 
 ## Дашборды
 
@@ -86,10 +87,42 @@ Desktop (Windows/macOS) cAdvisor часто отдаёт неполные дан
 
 - Prometheus: 30 дней.
 - Loki: 14 дней.
+- Логи Docker: 20 МБ × 3 файла на сервис. Лимит задан один раз в
+  `compose.yaml` (`x-logging`) и используется всеми сервисами; не
+  переопределяй его отдельно для сервиса.
+- Сохранённые capture запросов: `CAPTURE_RETENTION_HOURS` (по умолчанию 24).
+  Control удаляет более старые строки из `/data/metrics_captures.db` при каждом
+  скане.
 
-Расход диска зависит от объёма запросов и болтливости логов. `logToStdout` по
-умолчанию включает поток `http`; убери его в сгенерированном конфиге, если
-access-логи слишком шумные.
+## Логи и capture
+
+Сгенерированный конфиг llama-swap использует `logToStdout: "proxy,http"` и
+`captureBuffer: 0`. Proxy- и access-логов достаточно, чтобы видеть свопы и
+статусы; вывод upstream-движка не копируется в stdout, а capture запросов и
+ответов выключены.
+
+Capture хранят текст промптов и ответов. Включай их только для отладки, задав
+положительный буфер и период хранения в `.env`:
+
+```bash
+CAPTURE_BUFFER_MB=32
+CAPTURE_RETENTION_HOURS=24
+```
+
+Пересоздай контейнер control, чтобы он прочитал новое окружение, затем выполни
+`refresh`. При включённых capture сгенерированный конфиг содержит
+`captureBuffer: 32` и `store.persistCaptures: true`, а capture пишутся в
+`/data/metrics_captures.db`. Control удаляет строки старше периода хранения
+даже после того, как capture снова выключили. Старт сообщает состояние в логе
+control:
+
+```json
+{"ts":"2026-12-03T12:00:00Z","level":"info","component":"control","op":"startup","capture":"off","capture_buffer_mb":0,"capture_retention_hours":24,"capture_persist":false}
+```
+
+Когда отладка закончена, поставь `CAPTURE_BUFFER_MB=0` и пересоздай контейнер
+control. Чтобы стереть capture сразу, останови стек и удали
+`config/data/metrics_captures.db*`, не дожидаясь retention.
 
 ## Логи control
 
@@ -102,7 +135,8 @@ Control-сервис пишет по одному JSON-объекту на ст�
 
 - `ts`, `level`, `component` и `op` присутствуют всегда; остальное — контекст:
   `model`, `request_id`, `code`, `duration_ms`, `verdict`, `reason_code`.
-- `op` — это `scan`, `scan.model`, `serve`, `http` или ошибка вроде
+- `op` — это `startup`, `scan`, `scan.model`, `serve`, `http`,
+  `capture_prune` или предупреждение/ошибка вроде `capture_disabled`,
   `scan_failed`, `gguf_unreadable`, `config_read_failed`,
   `activity_read_failed`.
 - Каждый HTTP-запрос логируется как `op: http` с `path`, `status`,

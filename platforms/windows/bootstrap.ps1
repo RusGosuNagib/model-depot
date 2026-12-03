@@ -425,6 +425,8 @@ if ($currentGb -gt 0 -and $currentGb -lt $memoryTarget) {
 # --- .env ------------------------------------------------------------------
 $port = if ($existing.ContainsKey("LLAMA_SWAP_PORT")) { $existing["LLAMA_SWAP_PORT"] } else { "8080" }
 $controlPort = if ($existing.ContainsKey("CONTROL_PORT")) { $existing["CONTROL_PORT"] } else { "9095" }
+$captureBufferMb = if ($existing.ContainsKey("CAPTURE_BUFFER_MB") -and $existing["CAPTURE_BUFFER_MB"]) { $existing["CAPTURE_BUFFER_MB"] } else { "0" }
+$captureRetentionHours = if ($existing.ContainsKey("CAPTURE_RETENTION_HOURS") -and $existing["CAPTURE_RETENTION_HOURS"]) { $existing["CAPTURE_RETENTION_HOURS"] } else { "24" }
 $apiKey = if ($existing.ContainsKey("API_KEY") -and $existing["API_KEY"]) { $existing["API_KEY"] } else { New-Secret }
 $grafanaPassword = if ($existing.ContainsKey("GRAFANA_ADMIN_PASSWORD") -and $existing["GRAFANA_ADMIN_PASSWORD"]) { $existing["GRAFANA_ADMIN_PASSWORD"] } else { New-Secret }
 if (-not $PSBoundParameters.ContainsKey("StopScope") -and $existing.ContainsKey("STOP_SCOPE")) {
@@ -448,6 +450,8 @@ $envLines = @(
     "STOP_SCOPE=$StopScope",
     "API_KEY=$apiKey",
     "GRAFANA_ADMIN_PASSWORD=$grafanaPassword",
+    "CAPTURE_BUFFER_MB=$captureBufferMb",
+    "CAPTURE_RETENTION_HOURS=$captureRetentionHours",
     "MONITORING=on",
     "PROMETHEUS_PORT=9090",
     "GRAFANA_PORT=3000",

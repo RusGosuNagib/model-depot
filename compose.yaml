@@ -29,6 +29,10 @@ services:
       RESOURCES_FILE: /config/resources.json
       SCAN_CACHE_FILE: /data/scan_cache.json
       CONTROL_PORT: "9095"
+      # 0 disables request/response captures. A non-zero buffer is the
+      # explicit opt-in; captured prompts are retained for this many hours.
+      CAPTURE_BUFFER_MB: ${CAPTURE_BUFFER_MB:-0}
+      CAPTURE_RETENTION_HOURS: ${CAPTURE_RETENTION_HOURS:-24}
     command: ["python", "scan.py", "--serve", "--interval", "60"]
     # The gate for llama-swap is liveness, not readiness: /readyz probes
     # llama-swap, so using it here would deadlock the start-up order. Agents and

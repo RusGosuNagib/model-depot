@@ -92,6 +92,14 @@ docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
 модели `too_big` или `error`; смотри `reason_code` в `config/inventory.json` и
 запускай `preflight <id>` за подсказками.
 
+## Capture занимают диск или содержат чувствительные промпты
+
+Capture по умолчанию выключены. Если их включали для отладки, поставь
+`CAPTURE_BUFFER_MB=0` в `.env` и пересоздай контейнер control. Старые строки
+удаляются через `CAPTURE_RETENTION_HOURS` (по умолчанию 24); чтобы стереть их
+сразу, останови стек и удали `config/data/metrics_captures.db*`. Никогда не
+копируй содержимое capture в issue или лог.
+
 ## Метрики пустые
 
 - Проверь `curl http://HOST:9095/metrics`.

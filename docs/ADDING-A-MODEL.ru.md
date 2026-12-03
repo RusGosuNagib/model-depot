@@ -134,6 +134,24 @@ control-дашборде.
 curl -s http://HOST:8080/v1/models -H "Authorization: Bearer $API_KEY"
 ```
 
+## Capture запросов при отладке модели
+
+Capture запросов и ответов по умолчанию выключены: сгенерированный конфиг
+ставит `captureBuffer: 0`, поэтому текст промптов и ответов не пишется под
+`/data`. Чтобы посмотреть, что llama-swap отправляет модели, включи capture с
+ограниченным буфером и периодом хранения в `.env`:
+
+```bash
+CAPTURE_BUFFER_MB=32
+CAPTURE_RETENTION_HOURS=24
+```
+
+Пересоздай контейнер control (`docker compose up -d control`), выполни
+`refresh`, затем открой страницу Activity в `/ui`. Capture лежат в
+`/data/metrics_captures.db`; control удаляет строки старше периода хранения.
+Поставь `CAPTURE_BUFFER_MB=0` и пересоздай контейнер control, когда закончишь.
+Не оставляй capture включёнными и не вставляй сохранённые промпты в issues.
+
 ## Модели только на CPU
 
 Поставь `device: cpu`. На Windows модель работает внутри Docker/WSL-виртуалки,

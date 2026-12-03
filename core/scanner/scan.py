@@ -50,6 +50,12 @@ DEFAULT_RESOURCES_FILE = "/config/resources.json"
 DEFAULT_ACTIVITY_DB = "/data/metrics.db"
 DEFAULT_CACHE_FILE = "/data/scan_cache.json"
 
+# Request/response captures store prompt and completion text. They are opt-in
+# through CAPTURE_BUFFER_MB; a persisted capture database is pruned after
+# CAPTURE_RETENTION_HOURS even if captures were later disabled.
+DEFAULT_CAPTURE_RETENTION_HOURS = 24
+DEFAULT_LOG_TO_STDOUT = "proxy,http"
+
 
 def _escape_label(value: Any) -> str:
     return str(value).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
@@ -71,6 +77,82 @@ def _sanitize_id(value: str) -> str:
     value = re.sub(r"[^a-z0-9._-]+", "-", value)
     value = re.sub(r"-{2,}", "-", value).strip("-._")
     return value or "model"
+
+
+def _env_nonnegative_int(env: dict[str, str], name: str, default: int) -> int:
+    raw = env.get(name)
+    if raw is None or str(raw).strip() == "":
+        return default
+    try:
+        value = int(str(raw).strip())
+    except ValueError:
+        return default
+    return value if value >= 0 else default
+
+
+def capture_policy(env: dict[str, str] | None = None) -> dict[str, Any]:
+    """Read the opt-in capture settings from the environment.
+
+    A non-zero buffer is the explicit enable flag. Captures are time-limited:
+    an enabled capture without a positive retention is refused instead of
+    silently keeping prompt text forever.
+    """
+    source = os.environ if env is None else env
+    buffer_mb = _env_nonnegative_int(source, "CAPTURE_BUFFER_MB", 0)
+    retention_hours = _env_nonnegative_int(
+        source, "CAPTURE_RETENTION_HOURS", DEFAULT_CAPTURE_RETENTION_HOURS
+    )
+    reason = ""
+    if buffer_mb > 0 and retention_hours <= 0:
+        buffer_mb = 0
+        reason = "retention_missing"
+    return {
+        "enabled": buffer_mb > 0,
+        "buffer_mb": buffer_mb,
+        "retention_hours": retention_hours,
+        "reason": reason,
+    }
+
+
+def captures_path(store_path: str | Path) -> Path:
+    """The capture database llama-swap derives from ``store.path``."""
+    path = Path(store_path)
+    if path.suffix:
+        return path.with_name(path.stem + "_captures" + path.suffix)
+    return path.with_name(path.name + "_captures")
+
+
+def prune_captures(
+    path: Path, retention_hours: int, now: float | None = None
+) -> int:
+    """Delete persisted captures older than ``retention_hours``.
+
+    llama-swap stores captures in ``<store>_captures.db``, one row per request
+    with a ``ts_created`` Unix timestamp. Its own ``captureBuffer`` caps the
+    total size; this adds the time-based retention the depot promises.
+    """
+    if retention_hours <= 0 or not path.is_file():
+        return 0
+    cutoff = int((time.time() if now is None else now) - retention_hours * 3600)
+    try:
+        con = sqlite3.connect(str(path), timeout=3)
+        try:
+            con.execute("PRAGMA busy_timeout = 3000")
+            cursor = con.execute("DELETE FROM captures WHERE ts_created < ?", (cutoff,))
+            deleted = max(0, cursor.rowcount)
+            con.commit()
+        finally:
+            con.close()
+    except sqlite3.OperationalError as exc:
+        # A newly created database has no table yet; any other error is worth
+        # a warning but must not stop the scan loop.
+        if "no such table" not in str(exc).lower():
+            log_event("warning", "control", "capture_prune_failed", error=str(exc))
+        return 0
+    except sqlite3.Error as exc:
+        log_event("warning", "control", "capture_prune_failed", error=str(exc))
+        return 0
+    return deleted
 
 
 def load_yaml(path: Path, default: Any) -> Any:
@@ -266,14 +348,24 @@ def render_config(
     defaults: dict[str, Any],
     api_key: str | None,
     store_path: str | None,
+    capture_buffer_mb: int = 0,
 ) -> dict[str, Any]:
+    capture_buffer_mb = max(0, int(capture_buffer_mb))
     config: dict[str, Any] = {
-        "logToStdout": "proxy,http,upstream",
+        # Proxy and access logs stay readable; a copy of the upstream engine
+        # output is not needed by default and may contain request text.
+        "logToStdout": DEFAULT_LOG_TO_STDOUT,
+        # llama-swap defaults to a 5 MB in-memory capture buffer. Prompt and
+        # completion text stay off unless CAPTURE_BUFFER_MB is set.
+        "captureBuffer": capture_buffer_mb,
         "metricsMaxInMemory": 1000,
         "models": {},
     }
     if store_path:
-        config["store"] = {"path": store_path}
+        store: dict[str, Any] = {"path": store_path}
+        if capture_buffer_mb > 0:
+            store["persistCaptures"] = True
+        config["store"] = store
     if api_key:
         config["apiKeys"] = ["${env.API_KEY}"]
     # Let llama-swap auto-detect monitors: sysmon plus nvidia-smi / sysfs /
@@ -348,6 +440,7 @@ def scan_once(
     binary: str,
     api_key: str | None,
     store_path: str | None,
+    capture_buffer_mb: int = 0,
 ) -> dict[str, Any]:
     started = time.time()
     models_root = models_dir.resolve()
@@ -465,7 +558,9 @@ def scan_once(
             }
         )
 
-    config = render_config(models, defaults, api_key, store_path)
+    config = render_config(
+        models, defaults, api_key, store_path, capture_buffer_mb=capture_buffer_mb
+    )
     write_yaml_if_changed(config_dir / "llama-swap.yaml", config)
 
     inventory = {
@@ -900,6 +995,7 @@ def main() -> int:
 
     store_path = "/data/metrics.db" if _writable_dir(Path("/data")) else None
     api_key = args.api_key or None
+    capture = capture_policy()
 
     if args.cache:
         cache_path = Path(args.cache)
@@ -907,6 +1003,23 @@ def main() -> int:
         cache_path = Path("/data/scan_cache.json")
     else:
         cache_path = config_dir / "scan_cache.json"
+
+    log_event(
+        "info",
+        "control",
+        "startup",
+        capture="on" if capture["enabled"] else "off",
+        capture_buffer_mb=capture["buffer_mb"],
+        capture_retention_hours=capture["retention_hours"],
+        capture_persist=bool(capture["enabled"] and store_path),
+    )
+    if capture["reason"]:
+        log_event(
+            "warning",
+            "control",
+            "capture_disabled",
+            reason=capture["reason"],
+        )
 
     def run_scan() -> None:
         scan_once(
@@ -919,7 +1032,20 @@ def main() -> int:
             binary=args.binary,
             api_key=api_key,
             store_path=store_path,
+            capture_buffer_mb=capture["buffer_mb"],
         )
+        if store_path:
+            deleted = prune_captures(
+                captures_path(store_path), capture["retention_hours"]
+            )
+            if deleted:
+                log_event(
+                    "info",
+                    "control",
+                    "capture_prune",
+                    deleted=deleted,
+                    retention_hours=capture["retention_hours"],
+                )
 
     if args.once:
         run_scan()
