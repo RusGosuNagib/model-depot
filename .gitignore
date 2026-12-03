@@ -26,3 +26,6 @@ models/
 Thumbs.db
 .idea/
 .vscode/
+
+# Local agent definitions (OpenCode reads .opencode/ from disk)
+.opencode/
