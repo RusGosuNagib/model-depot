@@ -31,6 +31,13 @@ from typing import Any
 import yaml
 
 from fit import GIB, fit_model
+from health import (
+    Readiness,
+    model_readiness,
+    model_readiness_status,
+    readiness_status,
+)
+from logutil import clean_request_id, log_event
 from preflight import build_preflight, http_status
 from gguf_meta import GGUFFormatError, parse_gguf
 
@@ -42,11 +49,6 @@ QUANT_RE = re.compile(
 DEFAULT_RESOURCES_FILE = "/config/resources.json"
 DEFAULT_ACTIVITY_DB = "/data/metrics.db"
 DEFAULT_CACHE_FILE = "/data/scan_cache.json"
-
-
-def log(message: str) -> None:
-    stamp = datetime.now().strftime("%H:%M:%S")
-    print(f"{stamp} {message}", flush=True)
 
 
 def _escape_label(value: Any) -> str:
@@ -79,7 +81,7 @@ def load_yaml(path: Path, default: Any) -> Any:
     except FileNotFoundError:
         return default
     except Exception as exc:  # noqa: BLE001 - config errors must not kill the loop
-        log(f"warning: cannot read {path}: {exc}")
+        log_event("warning", "scan", "config_read_failed", path=str(path), error=str(exc))
         return default
 
 
@@ -118,7 +120,7 @@ def default_resources() -> dict[str, Any]:
 def load_resources(path: Path) -> dict[str, Any]:
     data = load_yaml(path, None)
     if not isinstance(data, dict):
-        log("warning: resources.json missing; falling back to CPU-only fit")
+        log_event("warning", "scan", "resources_missing", fallback="cpu-only fit")
         return default_resources()
     data.setdefault("memory_model", "discrete")
     data.setdefault("system_memory_total_bytes", 0)
@@ -372,7 +374,14 @@ def scan_once(
             except (GGUFFormatError, OSError) as exc:
                 meta = {}
                 meta_error = str(exc)
-                log(f"warning: cannot read {entry['main']}: {exc}")
+                log_event(
+                    "warning",
+                    "scan",
+                    "gguf_unreadable",
+                    model=entry["id"],
+                    path=str(entry["main"]),
+                    error=str(exc),
+                )
         cache_next[cache_key] = {"mtime": mtime, "size": size, "meta": meta, "error": meta_error}
 
         model_id = entry["id"]
@@ -471,15 +480,26 @@ def scan_once(
     if cache_path:
         write_json_if_changed(cache_path, cache_next)
 
-    log(
-        f"scan: {len(models)} model(s) in {time.time() - started:.2f}s; "
-        f"{len(config['models'])} runnable"
+    duration_ms = round((time.time() - started) * 1000, 2)
+    log_event(
+        "info",
+        "control",
+        "scan",
+        models=len(models),
+        runnable=len(config["models"]),
+        duration_ms=duration_ms,
     )
     for model in models:
-        log(
-            f"  {model['id']}: {model['size_bytes'] / GIB:.1f} GiB, "
-            f"{model['device']}, ctx {model['context']}, {model['verdict']} "
-            f"({model['reason_code']})"
+        log_event(
+            "info",
+            "control",
+            "scan.model",
+            model=model["id"],
+            size_bytes=model["size_bytes"],
+            device=model["device"],
+            context=model["context"],
+            verdict=model["verdict"],
+            reason_code=model["reason_code"],
         )
     return inventory
 
@@ -524,7 +544,7 @@ class ActivityMetrics:
                     )
                 )
         except Exception as exc:  # noqa: BLE001 - metrics must never crash
-            log(f"warning: cannot read activity db: {exc}")
+            log_event("warning", "control", "activity_read_failed", error=str(exc))
             self._rows = []
         return self._rows
 
@@ -536,6 +556,7 @@ class AppState:
         self.activity = ActivityMetrics(activity_db)
         self.swap_url = swap_url.rstrip("/")
         self.api_key = api_key
+        self.readiness = Readiness(config_dir, self.swap_url, api_key)
         self._running_at = 0.0
         self._running: dict[str, str] = {}
 
@@ -731,23 +752,57 @@ class AppState:
 
 def make_handler(state: AppState):
     class Handler(BaseHTTPRequestHandler):
+        _request_id = ""
+        _status = 500
+        _sent = False
+
         def _send(self, status: int, content_type: str, body: bytes) -> None:
+            self._status = status
+            self._sent = True
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Request-ID", self._request_id)
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self) -> None:  # noqa: N802
-            path = urllib.parse.urlparse(self.path).path
+        def _json(self, status: int, data: Any) -> None:
+            body = json.dumps(data, ensure_ascii=False).encode()
+            self._send(status, "application/json", body)
+
+        def _route(self, path: str) -> None:
             if path == "/health":
                 self._send(200, "text/plain; charset=utf-8", b"OK\n")
+            elif path in {"/healthz", "/v2/health/live"}:
+                self._json(200, {"ok": True, "code": "ok"})
+            elif path in {"/readyz", "/v2/health/ready"}:
+                result = state.readiness.snapshot()
+                self._json(readiness_status(result), result)
+            elif path.startswith("/v2/models/") and path.endswith("/ready"):
+                model_id = urllib.parse.unquote(
+                    path[len("/v2/models/"): -len("/ready")]
+                ).strip("/")
+                state.refresh_inventory()
+                model = next(
+                    (
+                        item
+                        for item in state.inventory.get("models") or []
+                        if item.get("id") == model_id
+                    ),
+                    None,
+                )
+                # The snapshot is cached, so a probe loop does not hammer the
+                # engine. A missing model returns 404 without probing at all.
+                readiness = None if model is None else state.readiness.snapshot()
+                result = model_readiness(model, model_id, readiness)
+                self._json(model_readiness_status(result), result)
             elif path == "/metrics":
                 self._send(200, "text/plain; version=0.0.4; charset=utf-8", state.metrics().encode())
             elif path == "/prom_targets":
                 body = json.dumps(state.prom_targets()).encode()
                 self._send(200, "application/json", body)
             elif path == "/inventory":
+                state.refresh_inventory()
                 body = json.dumps(state.inventory, ensure_ascii=False, indent=2).encode()
                 self._send(200, "application/json", body)
             elif path.startswith("/preflight/"):
@@ -769,6 +824,37 @@ def make_handler(state: AppState):
             else:
                 self._send(404, "text/plain; charset=utf-8", b"not found\n")
 
+        def do_GET(self) -> None:  # noqa: N802
+            path = urllib.parse.urlparse(self.path).path
+            self._request_id = clean_request_id(self.headers.get("X-Request-ID"))
+            self._status = 500
+            self._sent = False
+            started = time.time()
+            try:
+                self._route(path)
+            except Exception as exc:  # noqa: BLE001 - one bad request must not kill the server
+                log_event(
+                    "error",
+                    "control",
+                    "http_failed",
+                    path=path,
+                    error=str(exc),
+                    request_id=self._request_id,
+                )
+                if not self._sent:
+                    self._json(500, {"ok": False, "code": "internal_error"})
+            finally:
+                log_event(
+                    "info",
+                    "control",
+                    "http",
+                    method="GET",
+                    path=path,
+                    status=self._status,
+                    duration_ms=round((time.time() - started) * 1000, 2),
+                    request_id=self._request_id,
+                )
+
         def log_message(self, *_args: Any) -> None:
             return
 
@@ -777,7 +863,7 @@ def make_handler(state: AppState):
 
 def serve(state: AppState, port: int) -> None:
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(state))
-    log(f"HTTP listening on :{port}")
+    log_event("info", "control", "serve", port=port)
     server.serve_forever()
 
 
@@ -839,9 +925,11 @@ def main() -> int:
         run_scan()
         return 0
 
-    state = AppState(config_dir, args.activity_db, args.swap_url, api_key)
-    if args.serve:
-        threading.Thread(target=serve, args=(state, args.port), daemon=True).start()
+    def scan_safely() -> None:
+        try:
+            run_scan()
+        except Exception as exc:  # noqa: BLE001 - keep the loop alive
+            log_event("error", "control", "scan_failed", error=str(exc))
 
     interval = args.interval or int(defaults.get("scan_interval_seconds") or 60)
     stopping = threading.Event()
@@ -852,11 +940,16 @@ def main() -> int:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
+    state = AppState(config_dir, args.activity_db, args.swap_url, api_key)
+    if args.serve:
+        # Render the config before the HTTP server answers, so a liveness probe
+        # implies the first scan finished. The loop then starts after one period.
+        scan_safely()
+        threading.Thread(target=serve, args=(state, args.port), daemon=True).start()
+        stopping.wait(interval)
+
     while not stopping.is_set():
-        try:
-            run_scan()
-        except Exception as exc:  # noqa: BLE001 - keep the loop alive
-            log(f"error: scan failed: {exc}")
+        scan_safely()
         stopping.wait(interval)
     return 0
 
