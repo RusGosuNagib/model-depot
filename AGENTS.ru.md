@@ -92,7 +92,8 @@
 - `platforms/{windows,linux,macos}/` — адаптеры хоста. `*.ps1` требуют
   PowerShell 5.1; `bootstrap.ps1` перезапускает себя через UAC.
 - `config/defaults.yaml` — закоммиченная политика. Всё остальное в `config/` —
-  результат работы рантайма.
+  результат работы рантайма. `evals/` — отдельный Node/Playwright-бенчмарк
+  моделей; он не входит ни в control-сервис, ни в CI-набор тестов.
 - `compose.yaml` плюс `compose.nvidia.yaml`/`compose.amd.yaml`; мониторинг —
   профиль `monitoring`. `opencode/opencode.jsonc` — статический шаблон
   провайдера: обновляй список моделей после `refresh`.
@@ -110,7 +111,9 @@ python3 -m py_compile core/scanner/scan.py core/scanner/fit.py \
   core/scanner/preflight.py core/scanner/gguf_meta.py \
   core/scanner/health.py core/scanner/logutil.py core/scanner/lifecycle.py
 bash -n platforms/linux/*.sh
-shellcheck platforms/linux/*.sh          # CI ставит shellcheck
+shellcheck platforms/linux/*.sh
+node --check evals/run.mjs
+node --check evals/acceptance/3d-print-quote.mjs
 ```
 
 Конфига форматтера или линтера для Python нет; не придумывай его.

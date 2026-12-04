@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Калькулятор 3D-печати — эталон</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f5f6f8; color: #17202a; }
+    main { max-width: 760px; margin: 0 auto; padding: 24px; }
+    form { display: grid; gap: 14px; background: #fff; padding: 22px; border-radius: 14px; box-shadow: 0 8px 30px #0001; }
+    label { display: grid; gap: 5px; font-weight: 600; }
+    input, select, button { font: inherit; padding: 10px 12px; border: 1px solid #c8ced8; border-radius: 8px; }
+    button { background: #1769e0; color: #fff; border: 0; font-weight: 700; cursor: pointer; }
+    .error { color: #b42318; font-weight: 600; min-height: 1.5em; }
+    .results { margin-top: 20px; background: #fff; padding: 22px; border-radius: 14px; box-shadow: 0 8px 30px #0001; }
+    .total { font-size: 2rem; font-weight: 800; margin: 6px 0 16px; }
+    dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 20px; margin: 0; }
+    dt { color: #52606d; }
+    dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+    @media (max-width: 480px) {
+      main { padding: 12px; }
+      form, .results { padding: 16px; }
+      .total { font-size: 1.6rem; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Калькулятор 3D-печати</h1>
+  <p>Расчёт стоимости заказа с материалом, станком, постобработкой и маржой.</p>
+  <form id="quote" novalidate>
+    <label>Материал
+      <select data-testid="material">
+        <option value="pla">PLA — 2.50 ₽/г</option>
+        <option value="petg">PETG — 3.00 ₽/г</option>
+        <option value="abs">ABS — 3.20 ₽/г</option>
+      </select>
+    </label>
+    <label>Вес, г <input data-testid="weight" type="number" min="0" step="any" value="100"></label>
+    <label>Время печати, ч <input data-testid="hours" type="number" min="0" step="any" value="5"></label>
+    <label>Количество <input data-testid="quantity" type="number" min="1" max="100" step="1" value="1"></label>
+    <label>Постобработка, % <input data-testid="post" type="number" min="0" max="100" step="any" value="0"></label>
+    <label>Маржа, % <input data-testid="margin" type="number" min="0" max="100" step="any" value="0"></label>
+    <button data-testid="calculate" type="submit">Рассчитать</button>
+    <div data-testid="error" class="error" hidden></div>
+  </form>
+  <section class="results" aria-live="polite">
+    <div class="total">Итого: <span data-testid="total">—</span></div>
+    <dl>
+      <dt>Материал</dt><dd data-testid="material-cost">—</dd>
+      <dt>Станок</dt><dd data-testid="machine-cost">—</dd>
+      <dt>Постобработка</dt><dd data-testid="post-cost">—</dd>
+      <dt>Маржа</dt><dd data-testid="margin-cost">—</dd>
+    </dl>
+  </section>
+</main>
+<script>
+  const prices = { pla: 2.5, petg: 3, abs: 3.2 };
+  const amount = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
+  const money = (value) => `${amount(value).toFixed(2)} ₽`;
+  const field = (id) => document.querySelector(`[data-testid="${id}"]`);
+
+  document.getElementById("quote").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const material = field("material").value;
+    const weight = Number(field("weight").value);
+    const hours = Number(field("hours").value);
+    const quantity = Number(field("quantity").value);
+    const post = Number(field("post").value);
+    const margin = Number(field("margin").value);
+    const error = field("error");
+
+    if (!prices[material] || !Number.isFinite(weight) || weight <= 0 ||
+        !Number.isFinite(hours) || hours <= 0 ||
+        !Number.isInteger(quantity) || quantity < 1 || quantity > 100 ||
+        !Number.isFinite(post) || post < 0 || post > 100 ||
+        !Number.isFinite(margin) || margin < 0 || margin > 100) {
+      error.textContent = "Проверьте значения: вес и часы больше нуля, количество 1–100, проценты 0–100.";
+      error.hidden = false;
+      field("total").textContent = "—";
+      for (const id of ["material-cost", "machine-cost", "post-cost", "margin-cost"]) {
+        field(id).textContent = "—";
+      }
+      return;
+    }
+
+    error.hidden = true;
+    const materialCost = weight * prices[material];
+    const machineCost = hours * 25;
+    const postCost = (materialCost + machineCost) * post / 100;
+    const unitCost = materialCost + machineCost + postCost;
+    const subtotal = unitCost * quantity;
+    const marginCost = subtotal * margin / 100;
+    const total = subtotal + marginCost;
+
+    field("material-cost").textContent = money(materialCost);
+    field("machine-cost").textContent = money(machineCost);
+    field("post-cost").textContent = money(postCost);
+    field("margin-cost").textContent = money(marginCost);
+    field("total").textContent = money(total);
+  });
+</script>
+</body>
+</html>

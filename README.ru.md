@@ -117,6 +117,12 @@ Windows (`platforms/windows/server.ps1`) и Linux
 останавливает compose-стек, Docker Desktop, WSL и `windows_exporter`. Оно
 затрагивает другие Docker-проекты; `STOP_SCOPE=stack` и обычный `stop` — нет.
 
+## Тесты моделей
+
+`evals/` — последовательный бенчмарк моделей: чистый workspace, одна спека,
+скрытый Playwright-набор, токены, энергия GPU и оценка стоимости. Смотри
+[`evals/README.ru.md`](evals/README.ru.md).
+
 ## Порты
 
 | Порт | Сервис |
