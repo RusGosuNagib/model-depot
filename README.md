@@ -115,6 +115,12 @@ On Windows, `server.ps1 stop-all -Force` is the explicit "free the machine"
 action: it stops the compose stack, Docker Desktop, WSL and `windows_exporter`.
 It affects other Docker projects; `STOP_SCOPE=stack` and plain `stop` do not.
 
+## Model evals
+
+`evals/` contains a sequential model benchmark: fresh workspace, one spec, a
+hidden Playwright acceptance suite, token counts, GPU energy and cost estimates.
+See [`evals/README.md`](evals/README.md).
+
 ## Ports
 
 | Port | Service |

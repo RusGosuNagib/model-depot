@@ -54,6 +54,15 @@ jobs:
           json.loads((root / "core/monitoring/grafana/dashboards/overview.json").read_text(encoding="utf-8"))
           print("json ok core/monitoring/grafana/dashboards/overview.json")
           PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check eval scripts
+        run: |
+          node --check evals/run.mjs
+          node --check evals/acceptance/3d-print-quote.mjs
+
       - name: Shellcheck
         run: |
           sudo apt-get update

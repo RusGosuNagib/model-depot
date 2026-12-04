@@ -87,7 +87,8 @@ A guide that is not listed here still keeps its `*.ru.md` sibling in sync.
 - `platforms/{windows,linux,macos}/` — host adapters. `*.ps1` require
   PowerShell 5.1; `bootstrap.ps1` re-launches itself with UAC.
 - `config/defaults.yaml` — committed policy. Everything else under `config/`
-  is runtime output.
+  is runtime output. `evals/` is a standalone Node/Playwright model benchmark;
+  it is not part of the control service or CI test suite.
 - `compose.yaml` plus `compose.nvidia.yaml`/`compose.amd.yaml`; monitoring is
   the `monitoring` compose profile. `opencode/opencode.jsonc` is a static
   provider template: update its model list after `refresh`.
@@ -105,7 +106,9 @@ python3 -m py_compile core/scanner/scan.py core/scanner/fit.py \
   core/scanner/preflight.py core/scanner/gguf_meta.py \
   core/scanner/health.py core/scanner/logutil.py core/scanner/lifecycle.py
 bash -n platforms/linux/*.sh
-shellcheck platforms/linux/*.sh          # CI installs shellcheck
+shellcheck platforms/linux/*.sh
+node --check evals/run.mjs
+node --check evals/acceptance/3d-print-quote.mjs
 ```
 
 There is no Python formatter or linter config; do not invent one.

@@ -1,0 +1,17 @@
+{
+  "name": "model-depot-evals",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Model Depot model evaluation harness",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "accept": "node acceptance/3d-print-quote.mjs",
+    "run": "node run.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}
