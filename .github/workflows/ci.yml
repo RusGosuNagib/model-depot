@@ -21,7 +21,35 @@ jobs:
       - name: Unit tests
         run: python -m unittest discover -s core/scanner/tests -t core/scanner -v
       - name: Compile check
-        run: python -m py_compile core/scanner/scan.py core/scanner/fit.py core/scanner/preflight.py core/scanner/gguf_meta.py core/scanner/health.py core/scanner/logutil.py core/scanner/lifecycle.py
+        run: python -m py_compile core/scanner/scan.py core/scanner/webui.py core/scanner/gateway.py core/scanner/fit.py core/scanner/preflight.py core/scanner/gguf_meta.py core/scanner/health.py core/scanner/logutil.py core/scanner/lifecycle.py
+
+  version:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require a version bump
+        run: |
+          git fetch origin "${{ github.base_ref }}" --depth=1
+          base_ref="origin/${{ github.base_ref }}"
+          if ! git cat-file -e "$base_ref:VERSION" 2>/dev/null; then
+            echo "Base branch has no VERSION; this PR introduces it."
+            exit 0
+          fi
+          base=$(git show "$base_ref:VERSION" | tr -d '[:space:]')
+          current=$(tr -d '[:space:]' < VERSION)
+          if [ "$base" = "$current" ]; then
+            echo "VERSION must be bumped for every PR."
+            exit 1
+          fi
+          greater=$(printf '%s\n%s\n' "$base" "$current" | sort -V | tail -n1)
+          if [ "$greater" != "$current" ]; then
+            echo "VERSION must increase: base $base, current $current"
+            exit 1
+          fi
+          echo "Version $base -> $current"
 
   lint:
     runs-on: ubuntu-latest
@@ -54,6 +82,8 @@ jobs:
           json.loads((root / "core/monitoring/grafana/dashboards/overview.json").read_text(encoding="utf-8"))
           print("json ok core/monitoring/grafana/dashboards/overview.json")
           PY
+      - name: Check dashboard JavaScript
+        run: node --check core/scanner/static/app.js
       - name: Shellcheck
         run: |
           sudo apt-get update

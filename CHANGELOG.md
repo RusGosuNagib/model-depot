@@ -1,0 +1,34 @@
+# Changelog
+
+**English** | [Русский](CHANGELOG.ru.md)
+
+All notable changes are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+Every pull request bumps `VERSION` and adds a new section here and in
+`CHANGELOG.ru.md`. The version test and CI fail when the latest section does not
+match the version.
+
+## [0.1.0] - 2026-12-05
+
+### Added
+
+- Unified dashboard on the control origin: overview, models, activity,
+  metrics, logs and diagnostics without opening Grafana or the llama-swap UI.
+- Engine controls: load, unload, unload all, pause, resume, profiles,
+  `/running` details, hardware snapshot and engine logs.
+- Prometheus and Loki explore pages with arbitrary PromQL and LogQL range
+  queries.
+- Model state timeline, host charts and cAdvisor container panels.
+- Streaming text playground for any runnable model with system prompt,
+  temperature and max-token controls.
+- Repository SemVer in `VERSION`, a bilingual changelog and a PR version-bump
+  check.
+
+### Security
+
+- Engine mutations require an explicit confirmation in the UI and reject a
+  browser `Origin` that does not match the control host.
+- The playground and engine actions use the server API key; the dashboard
+  remains LAN/VPN-only because the control port has no authentication.

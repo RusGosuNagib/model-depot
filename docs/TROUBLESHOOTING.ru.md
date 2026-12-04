@@ -136,7 +136,7 @@ docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
 | Порт | Что там |
 | --- | --- |
 | 8080 | llama-swap: `/v1`, `/v1/models`, `/ui`, `/running` |
-| 9095 | control: `/`, `/healthz`, `/readyz`, `/state`, `/inventory`, `/metrics`, `/preflight/<id>` |
+| 9095 | control: дашборд, `/healthz`, `/readyz`, `/state`, `/inventory`, `/metrics`, `/preflight/<id>` |
 | 3100 | Loki: `/metrics`, `/ready`; `/` — 404 by design |
 
 `server.ps1 preflight` ходит на control-порт (9095). На старом коммите, где он
@@ -200,3 +200,26 @@ Capture по умолчанию выключены. Если их включал
 - Таргеты Prometheus: `http://HOST:9090/targets`.
 - Per-model метрики `llamacpp:*` требуют состояния `ready`; `GET /running`
   показывает состояние.
+
+## Действие с движком или запрос из playground падает
+
+- `/engine` говорит, что движок недоступен: проверь `docker compose ps` и
+  `curl http://HOST:8080/health`.
+- Загрузка может занимать всё время холодного старта; запрос намеренно ждёт.
+  Если вернулся `engine_http_error`, смотри лог control и
+  `GET /logs/stream/upstream`.
+- `origin_rejected` у мутации означает, что `Origin` браузера не совпадает с
+  адресом, который ты открыл. Используй прямой `http://HOST:9095/`, а не
+  прокси с другим origin.
+- Playground использует API-ключ control. `401` или `403` от движка значит,
+  что `API_KEY` в `.env` и в контейнере control разошлись; пересоздай control.
+
+## Графики или логи дашборда сообщают, что backend недоступен
+
+Единая страница на `http://HOST:9095/` берёт графики из Prometheus, а логи из
+Loki через процесс control. Включи профиль `monitoring` и проверь, что control
+достаёт `PROMETHEUS_URL` и `LOKI_URL` (значения compose по умолчанию:
+`http://prometheus:9090` и `http://loki:3100`). Разделы моделей, Activity и
+диагностики работают без мониторинга; деградируют только `/graphs` и `/logs`.
+`/graphs` — страница графиков; `/metrics` остаётся scrape-эндпоинтом
+Prometheus.

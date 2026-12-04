@@ -19,6 +19,12 @@ GPU, so the model server must not run in a container.
   Grafana, Loki and Alloy run in Docker, but they must scrape the native
   `llama-swap` on `host.docker.internal:8080` and the native scanner on
   `host.docker.internal:9095`.
+- The native scanner's dashboard defaults to the compose hostnames
+  `http://prometheus:9090` and `http://loki:3100`. For the published
+  monitoring containers, start it with `PROMETHEUS_URL=http://127.0.0.1:9090`
+  and `LOKI_URL=http://127.0.0.1:3100`; otherwise the model and Activity
+  sections still work and the graph/log sections report the backend as
+  unavailable.
 - Desktop shortcuts use an Automator app or an alias; no installer is shipped.
 - Autostart uses `launchd`; no unit is shipped.
 

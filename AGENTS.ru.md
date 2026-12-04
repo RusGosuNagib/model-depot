@@ -40,6 +40,9 @@
 9. **Держи capture запросов выключенными вне отладки.** Capture содержат текст
    промптов и ответов. Включай их только с `CAPTURE_BUFFER_MB` и
    `CAPTURE_RETENTION_HOURS`, а после отладки выключай.
+10. **Поднимай версию и changelog перед каждым PR.** Обновляй `VERSION` и
+    добавляй соответствующий раздел в `CHANGELOG.md` и `CHANGELOG.ru.md`. CI
+    отклоняет PR, в котором версия не изменилась.
 
 ## Двуязычная документация
 
@@ -59,16 +62,32 @@
 | `docs/BACKLOG.md` | `docs/BACKLOG.ru.md` |
 | `docs/INSTALL.md` | `docs/INSTALL.ru.md` |
 | `platforms/macos/README.md` | `platforms/macos/README.ru.md` |
+| `CHANGELOG.md` | `CHANGELOG.ru.md` |
 
 Гайд, которого нет в таблице, всё равно синхронизируй с его парой `*.ru.md`.
+
+## Версионирование
+
+`VERSION` хранит значение SemVer для всего репозитория. Перед открытием pull
+request подними его и добавь `## [x.y.z] - YYYY-MM-DD` первым выпущенным
+разделом в `CHANGELOG.md` и `CHANGELOG.ru.md`.
+
+- PATCH: исправления, документация и тесты без новой возможности.
+- MINOR: новая обратно совместимая возможность.
+- MAJOR: ломающее изменение API, конфигурации или раскладки на диске.
+
+`core/scanner/tests/test_version.py` падает, если последний раздел changelog не
+совпадает с `VERSION`. CI-job `version` отклоняет pull request, где `VERSION`
+не больше, чем в базовой ветке. Версия и раздел changelog — это и есть запись
+о релизе; не создавай для них git-теги и отдельный release-workflow.
 
 ## Договорённости
 
 - Работай в ветке и открывай PR; не пушь в `main`.
 - Перед PR прогони проверки из цикла разработки ниже. CI запускает только
-  unit-тесты, валидацию YAML/JSON, shellcheck, compose config, сборку образа
-  control и парсинг PowerShell. Он не поднимает стек, не загружает модель и не
-  трогает GPU.
+  unit-тесты, проверку версии/changelog, валидацию YAML/JSON, shellcheck,
+  compose config, сборку образа control и парсинг PowerShell. CI не поднимает
+  стек, не загружает модель и не трогает GPU.
 - Держи `*.sh`, `*.ps1`, YAML и JSON в LF. `.gitattributes` это обеспечивает;
   CRLF-скрипты падают в контейнере с `\r: command not found`.
 
@@ -77,8 +96,18 @@
 - `core/scanner/scan.py` — единственная точка входа Python. `--once` сканирует
   и рендерит; `--serve` сначала сканирует, затем отдаёт `/healthz`, `/readyz`,
   KServe-алиасы `/v2/health/{live,ready}` и `/v2/models/<id>/ready`, `/metrics`,
-  `/inventory`, `/state`, `/preflight/<id>` и `/`. Контейнер control запускает
-  его с `--serve --interval 60`.
+  `/inventory`, `/state`, `/preflight/<id>`, JSON дашборда `/api/*` и страницы
+  `/`, `/models`, `/activity`, `/engine`, `/graphs`, `/explore`, `/logs`,
+  `/playground`, `/diagnostics`. Контейнер control запускает его с
+  `--serve --interval 60`.
+- `core/scanner/webui.py` и `core/scanner/static/` — оболочка и ассеты единого
+  дашборда. `/metrics` остаётся scrape-эндпоинтом Prometheus; графики — на
+  `/graphs`. Процесс control проксирует запросы к Prometheus и Loki, поэтому
+  браузер работает с одним origin.
+- `core/scanner/gateway.py` — HTTP-клиенты для llama-swap, Prometheus и Loki.
+  Действия с движком (`/api/engine/*`) и текстовый чат (`/api/chat`)
+  используют API-ключ control; мутации проверяют same-origin `Origin`, если
+  браузер его присылает.
 - `core/scanner/health.py` — проверки liveness/readiness с таймаутами 2 с и
   кешем на 2 с. `core/scanner/logutil.py` — однострочные JSON-логи с
   редактированием секретов и request ID. `core/scanner/lifecycle.py` —
@@ -96,6 +125,8 @@
 - `compose.yaml` плюс `compose.nvidia.yaml`/`compose.amd.yaml`; мониторинг —
   профиль `monitoring`. `opencode/opencode.jsonc` — статический шаблон
   провайдера: обновляй список моделей после `refresh`.
+- `VERSION` и `CHANGELOG.md`/`CHANGELOG.ru.md` — версия релиза репозитория и её
+  двуязычная история; поднимай их перед каждым PR.
 
 Сканер — не устанавливаемый пакет. Модули импортируют соседей по имени
 (`from fit import ...`); запускай из `core/scanner` или выставь `PYTHONPATH`,
@@ -106,9 +137,11 @@
 ```bash
 python3 -m unittest discover -s core/scanner/tests -t core/scanner -v
 cd core/scanner && python3 -m unittest tests.test_fit.FitTests.test_fits_gpu -v
-python3 -m py_compile core/scanner/scan.py core/scanner/fit.py \
-  core/scanner/preflight.py core/scanner/gguf_meta.py \
-  core/scanner/health.py core/scanner/logutil.py core/scanner/lifecycle.py
+python3 -m py_compile core/scanner/scan.py core/scanner/webui.py \
+  core/scanner/gateway.py core/scanner/fit.py core/scanner/preflight.py \
+  core/scanner/gguf_meta.py core/scanner/health.py core/scanner/logutil.py \
+  core/scanner/lifecycle.py
+node --check core/scanner/static/app.js
 bash -n platforms/linux/*.sh
 shellcheck platforms/linux/*.sh          # CI ставит shellcheck
 ```
@@ -125,9 +158,10 @@ shellcheck platforms/linux/*.sh          # CI ставит shellcheck
   llama-swap. `ctx_max` — наибольший влезающий контекст, он может быть больше
   выбранного `context`; `ctx_max: 0` значит, что не влезает ничего.
   `reason_code` стабилен.
-- llama-swap следит за сгенерированным конфигом; control-сервис никогда не
-  проксирует `/v1`. `refresh` сразу запускает один скан (Windows ещё и
-  пересобирает control).
+- llama-swap следит за сгенерированным конфигом; `/v1` остаётся на
+  llama-swap. Control отдаёт только собственный API дашборда, а `/api/chat`
+  пересылает ход playground в `/v1/chat/completions` с ключом сервера.
+  `refresh` сразу запускает один скан (Windows ещё и пересобирает control).
 - В режиме `--serve` control пытается выполнить первый скан до старта
   HTTP-сервера, поэтому `/healthz` не зависит от времени скана. Сам по себе
   200 liveness не доказывает, что скан удался; `/readyz` отдаёт

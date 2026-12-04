@@ -37,6 +37,9 @@ One OpenAI-compatible endpoint at `http://<host>:8080/v1` where:
 9. **Keep request captures off outside debugging.** Captures contain prompt and
    completion text. Enable them only with `CAPTURE_BUFFER_MB` plus
    `CAPTURE_RETENTION_HOURS`, and turn them back off when finished.
+10. **Bump the version and changelog before every PR.** Update `VERSION` and add
+    the matching section to `CHANGELOG.md` and `CHANGELOG.ru.md`. CI rejects a
+    PR that does not move the version.
 
 ## Documentation is bilingual
 
@@ -55,16 +58,33 @@ the Russian. There is no automated checker, so review the pair before committing
 | `docs/BACKLOG.md` | `docs/BACKLOG.ru.md` |
 | `docs/INSTALL.md` | `docs/INSTALL.ru.md` |
 | `platforms/macos/README.md` | `platforms/macos/README.ru.md` |
+| `CHANGELOG.md` | `CHANGELOG.ru.md` |
 
 A guide that is not listed here still keeps its `*.ru.md` sibling in sync.
+
+## Versioning
+
+`VERSION` holds the SemVer value for the whole repository. Before opening a
+pull request, bump it and add `## [x.y.z] - YYYY-MM-DD` as the first released
+section of `CHANGELOG.md` and `CHANGELOG.ru.md`.
+
+- PATCH: fixes, documentation and tests with no new capability.
+- MINOR: a new backward-compatible capability.
+- MAJOR: a breaking API, configuration or on-disk layout change.
+
+`core/scanner/tests/test_version.py` fails when the latest changelog section
+does not match `VERSION`. The CI `version` job fails a pull request whose
+`VERSION` is not greater than the base branch. The version and the changelog
+section are the release record; do not create git tags or a separate release
+workflow for them.
 
 ## Working agreement
 
 - Work on a branch and open a PR; do not push to `main`.
-- Run the dev-loop checks below before the PR. CI runs unit tests, YAML/JSON
-  validation, shellcheck, compose config, the control image build and
-  PowerShell parsing only. It never starts the stack, loads a model or touches
-  a GPU.
+- Run the dev-loop checks below before the PR. CI runs unit tests, the
+  version/changelog check, YAML/JSON validation, shellcheck, compose config, the
+  control image build and PowerShell parsing only. CI never starts the stack,
+  loads a model or touches a GPU.
 - Keep `*.sh`, `*.ps1`, YAML and JSON as LF. `.gitattributes` enforces it;
   CRLF scripts fail in containers with `\r: command not found`.
 
@@ -73,8 +93,17 @@ A guide that is not listed here still keeps its `*.ru.md` sibling in sync.
 - `core/scanner/scan.py` — the only Python entrypoint. `--once` scans and
   renders; `--serve` scans once, then serves `/healthz`, `/readyz`, the KServe
   aliases `/v2/health/{live,ready}` and `/v2/models/<id>/ready`, `/metrics`,
-  `/inventory`, `/state`, `/preflight/<id>` and `/`. The control container runs
+  `/inventory`, `/state`, `/preflight/<id>`, the `/api/*` dashboard JSON and the
+  page routes `/`, `/models`, `/activity`, `/engine`, `/graphs`, `/explore`,
+  `/logs`, `/playground`, `/diagnostics`. The control container runs
   `--serve --interval 60`.
+- `core/scanner/webui.py` and `core/scanner/static/` — the unified dashboard
+  shell and assets. `/metrics` stays the Prometheus scrape endpoint; charts are
+  `/graphs`. The control process proxies Prometheus and Loki queries so the
+  browser uses one origin.
+- `core/scanner/gateway.py` — HTTP clients for llama-swap, Prometheus and Loki.
+  Engine actions (`/api/engine/*`) and text chat (`/api/chat`) use the control
+  API key; mutations require a same-origin `Origin` when a browser sends one.
 - `core/scanner/health.py` — liveness/readiness checks with 2s timeouts and a
   2s cache. `core/scanner/logutil.py` — one-line JSON logs with redaction and
   request IDs. `core/scanner/lifecycle.py` — observed `cold`…`unavailable`
@@ -91,6 +120,8 @@ A guide that is not listed here still keeps its `*.ru.md` sibling in sync.
 - `compose.yaml` plus `compose.nvidia.yaml`/`compose.amd.yaml`; monitoring is
   the `monitoring` compose profile. `opencode/opencode.jsonc` is a static
   provider template: update its model list after `refresh`.
+- `VERSION` and `CHANGELOG.md`/`CHANGELOG.ru.md` — the repository release
+  version and its bilingual history; bump them before every PR.
 
 The scanner is not an installable package. Modules import siblings by top-level
 name (`from fit import ...`); run from `core/scanner` or set `PYTHONPATH`, or
@@ -101,9 +132,11 @@ tests fail with `ModuleNotFoundError`.
 ```bash
 python3 -m unittest discover -s core/scanner/tests -t core/scanner -v
 cd core/scanner && python3 -m unittest tests.test_fit.FitTests.test_fits_gpu -v
-python3 -m py_compile core/scanner/scan.py core/scanner/fit.py \
-  core/scanner/preflight.py core/scanner/gguf_meta.py \
-  core/scanner/health.py core/scanner/logutil.py core/scanner/lifecycle.py
+python3 -m py_compile core/scanner/scan.py core/scanner/webui.py \
+  core/scanner/gateway.py core/scanner/fit.py core/scanner/preflight.py \
+  core/scanner/gguf_meta.py core/scanner/health.py core/scanner/logutil.py \
+  core/scanner/lifecycle.py
+node --check core/scanner/static/app.js
 bash -n platforms/linux/*.sh
 shellcheck platforms/linux/*.sh          # CI installs shellcheck
 ```
@@ -119,8 +152,10 @@ There is no Python formatter or linter config; do not invent one.
 - `too_big` and `error` models stay in the inventory but are omitted from
   llama-swap. `ctx_max` is the largest context that fits and may exceed the
   chosen `context`; `ctx_max: 0` means nothing fits. `reason_code` is stable.
-- llama-swap watches the generated config; the control service never proxies
-  `/v1`. `refresh` runs one scan immediately (Windows also rebuilds control).
+- llama-swap watches the generated config; `/v1` stays on llama-swap. Control
+  exposes only its own dashboard API, and `/api/chat` forwards a playground turn
+  to `/v1/chat/completions` with the server key. `refresh` runs one scan
+  immediately (Windows also rebuilds control).
 - In `--serve` mode the control attempts its first scan before it starts
   listening, so `/healthz` is not gated by scan time. A liveness 200 alone does
   not prove that scan succeeded; `/readyz` reports `config_missing` or

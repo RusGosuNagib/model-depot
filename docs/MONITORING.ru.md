@@ -12,8 +12,31 @@ cAdvisor — отдельный профиль `cadvisor`.
 | Prometheus | 9090 |
 | Grafana | 3000 |
 | Loki | 3100 |
-| control (инвентарь + метрики Activity) | 9095 |
+| control (дашборд, инвентарь + метрики Activity) | 9095 |
 | cAdvisor (опционально) | 8081 |
+
+## Единый дашборд
+
+Сервис control отдаёт операторский дашборд на `http://HOST:9095/`. Разделы
+остаются на одном origin: `/` (обзор), `/models`, `/activity`, `/graphs`,
+`/logs` и `/diagnostics`. Браузеру не нужно открывать Grafana, Prometheus или
+UI llama-swap.
+
+Графики строятся из `PROMETHEUS_URL` (по умолчанию `http://prometheus:9090`),
+логи — из `LOKI_URL` (`http://loki:3100`). Это внутренние адреса compose,
+их опрашивает процесс control. Если профиль `monitoring` выключен, разделы
+моделей, Activity и диагностики продолжают работать, а `/graphs` и `/logs`
+сообщают, что их backend недоступен. `/metrics` остаётся scrape-эндпоинтом
+Prometheus, поэтому страница графиков называется `/graphs`.
+
+Страница графиков также рисует историю `llm_model_state` как таймлайн
+состояний и, при включённом профиле `cadvisor`, панели CPU, памяти и сети по
+контейнерам. `/explore` выполняет произвольные PromQL и LogQL запросы через
+тех же клиентов; `/engine` и `/playground` работают с llama-swap напрямую и
+не требуют профиля monitoring.
+
+Grafana остаётся полезной как необязательный deep-dive; для дашборда она не
+нужна.
 
 ## Что собирается
 
