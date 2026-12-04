@@ -121,7 +121,8 @@ request подними его и добавь `## [x.y.z] - YYYY-MM-DD` перв
 - `platforms/{windows,linux,macos}/` — адаптеры хоста. `*.ps1` требуют
   PowerShell 5.1; `bootstrap.ps1` перезапускает себя через UAC.
 - `config/defaults.yaml` — закоммиченная политика. Всё остальное в `config/` —
-  результат работы рантайма.
+  результат работы рантайма. `evals/` — отдельный Node/Playwright-бенчмарк
+  моделей; он не входит ни в control-сервис, ни в CI-набор тестов.
 - `compose.yaml` плюс `compose.nvidia.yaml`/`compose.amd.yaml`; мониторинг —
   профиль `monitoring`. `opencode/opencode.jsonc` — статический шаблон
   провайдера: обновляй список моделей после `refresh`.
@@ -143,7 +144,9 @@ python3 -m py_compile core/scanner/scan.py core/scanner/webui.py \
   core/scanner/lifecycle.py
 node --check core/scanner/static/app.js
 bash -n platforms/linux/*.sh
-shellcheck platforms/linux/*.sh          # CI ставит shellcheck
+shellcheck platforms/linux/*.sh
+node --check evals/run.mjs
+node --check evals/acceptance/3d-print-quote.mjs
 ```
 
 Конфига форматтера или линтера для Python нет; не придумывай его.
@@ -268,9 +271,11 @@ Suggestions выводятся из fit; ничего не загружаетс�
   mounts медленные, inotify не работает; опрос каталога сделан намеренно.
   Задача resume после reboot пишет лог в
   `%TEMP%\model-depot-bootstrap.log`; если Docker не был готов, повтори
-  bootstrap. `server.ps1 stop-all -Force` останавливает ещё и Docker Desktop с
-  WSL, поэтому используй его только когда оператор хочет освободить всю машину.
-  В `MODELS_DIR` используй прямые слэши.
+  bootstrap. `server.ps1 stop-all -Force` останавливает ещё Docker Desktop, WSL,
+  `windows_exporter` и `wslservice` (службы становятся `Manual`, может
+  потребоваться UAC); используй его только когда оператор хочет освободить всю
+  машину. `start` при необходимости снова запускает `wslservice`. В `MODELS_DIR`
+  используй прямые слэши.
 - **Linux:** для NVIDIA поставь `nvidia-container-toolkit`. Не запускай стек от
   `root` на общих хостах. `server.sh install-service` добавляет systemd.
 - **macOS:** экспериментально. Docker не умеет Metal, поэтому `llama-swap` и

@@ -77,16 +77,15 @@ docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
 .\platforms\windows\server.ps1 stop-all -Force
 ```
 
-Она останавливает compose-стек, Docker Desktop, WSL и `windows_exporter`
-(`StartupType=Manual`). Это затрагивает другие Docker/WSL-проекты, поэтому
-команда отдельная от `STOP_SCOPE=stack` и требует `-Force`. Вернуть:
-`docker desktop start`, `server.ps1 start`, затем снова запустить
-`windows_exporter`.
+Она останавливает compose-стек, Docker Desktop, WSL, `windows_exporter` и
+`wslservice` (оба становятся `Manual`). Это затрагивает другие Docker/WSL-проекты,
+поэтому команда отдельная от `STOP_SCOPE=stack` и требует `-Force`. Для
+остановки служб может потребоваться UAC. Вернуть:
+`Start-Service wslservice`, `docker desktop start`, `server.ps1 start`, затем
+снова запустить `windows_exporter`.
 
-После `stop-all` служба `wslservice` остаётся `Automatic`, чтобы Windows могла
-поднять её по требованию или после reboot; сама по себе она почти не ест
-ресурсы. Отключать её (`Set-Service wslservice -StartupType Disabled`, elevated)
-стоит только если WSL не нужен вообще — это сломает и другие WSL-проекты.
+`server.ps1 start` сам запускает `wslservice`, если он нужен.
+`windows_exporter` остаётся в Manual, пока его не запустить явно.
 
 ## Сканер пишет `error` для модели
 

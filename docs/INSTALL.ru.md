@@ -251,19 +251,21 @@ Desktop и WSL, что может задеть другие проекты.
 .\platforms\windows\server.ps1 stop-all -Force
 ```
 
-`stop-all` останавливает compose-стек, Docker Desktop, WSL и
-`windows_exporter` (StartupType становится `Manual`). Это затрагивает другие
-Docker/WSL-проекты, поэтому нужен явный `-Force`. Вернуть:
+`stop-all` останавливает compose-стек, Docker Desktop, WSL, `windows_exporter`
+и `wslservice` (оба становятся `Manual`). Это затрагивает другие
+Docker/WSL-проекты, поэтому нужен явный `-Force`. Для изменения служб может
+потребоваться UAC. Вернуть:
 
 ```powershell
+Start-Service wslservice
 docker desktop start
 .\platforms\windows\server.ps1 start
 Start-Service windows_exporter
 Set-Service windows_exporter -StartupType Automatic
 ```
 
-У `wslservice` остаётся `StartupType=Automatic`; после reboot Windows может
-поднять его снова, но по сравнению с WSL VM он почти не потребляет ресурсы.
+`server.ps1 start` сам запускает `wslservice`, если он остановлен, но
+`windows_exporter` остаётся в Manual, пока его не запустить явно.
 
 ## Мониторинг
 

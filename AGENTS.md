@@ -116,7 +116,8 @@ workflow for them.
 - `platforms/{windows,linux,macos}/` — host adapters. `*.ps1` require
   PowerShell 5.1; `bootstrap.ps1` re-launches itself with UAC.
 - `config/defaults.yaml` — committed policy. Everything else under `config/`
-  is runtime output.
+  is runtime output. `evals/` is a standalone Node/Playwright model benchmark;
+  it is not part of the control service or CI test suite.
 - `compose.yaml` plus `compose.nvidia.yaml`/`compose.amd.yaml`; monitoring is
   the `monitoring` compose profile. `opencode/opencode.jsonc` is a static
   provider template: update its model list after `refresh`.
@@ -138,7 +139,9 @@ python3 -m py_compile core/scanner/scan.py core/scanner/webui.py \
   core/scanner/lifecycle.py
 node --check core/scanner/static/app.js
 bash -n platforms/linux/*.sh
-shellcheck platforms/linux/*.sh          # CI installs shellcheck
+shellcheck platforms/linux/*.sh
+node --check evals/run.mjs
+node --check evals/acceptance/3d-print-quote.mjs
 ```
 
 There is no Python formatter or linter config; do not invent one.
@@ -254,9 +257,10 @@ Run `verify`. It must report:
   is experimental. NTFS bind mounts are slow and inotify does not work; polling
   is deliberate. The reboot resume task logs to
   `%TEMP%\model-depot-bootstrap.log`; rerun bootstrap if Docker was not ready.
-  `server.ps1 stop-all -Force` stops Docker Desktop and WSL too, so use it only
-  when the operator wants the whole machine freed. Use forward slashes in
-  `MODELS_DIR`.
+  `server.ps1 stop-all -Force` stops Docker Desktop, WSL, `windows_exporter`
+  and `wslservice` (services become `Manual`, UAC may be requested); use it only
+  when the operator wants the whole machine freed. `start` restarts
+  `wslservice` as needed. Use forward slashes in `MODELS_DIR`.
 - **Linux:** install `nvidia-container-toolkit` for NVIDIA. Do not run the
   stack as root on shared hosts. `server.sh install-service` adds systemd.
 - **macOS:** experimental. Docker cannot use Metal, so `llama-swap` and

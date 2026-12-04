@@ -119,8 +119,15 @@ Windows (`platforms/windows/server.ps1`) и Linux
 | `install-shortcuts` | ярлыки на рабочем столе (Windows/Linux) |
 
 На Windows `server.ps1 stop-all -Force` — явное действие «освободить машину»:
-останавливает compose-стек, Docker Desktop, WSL и `windows_exporter`. Оно
+останавливает compose-стек, Docker Desktop, WSL, `windows_exporter` и
+`wslservice` (последние два становятся `Manual`; может потребоваться UAC). Оно
 затрагивает другие Docker-проекты; `STOP_SCOPE=stack` и обычный `stop` — нет.
+
+## Тесты моделей
+
+`evals/` — последовательный бенчмарк моделей: чистый workspace, одна спека,
+скрытый Playwright-набор, токены, энергия GPU и оценка стоимости. Смотри
+[`evals/README.ru.md`](evals/README.ru.md).
 
 ## Порты
 
