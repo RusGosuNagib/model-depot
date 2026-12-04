@@ -33,6 +33,25 @@ function Write-Step([string]$Message) {
     Write-Host "[model-depot] $Message"
 }
 
+function Test-Admin {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Invoke-ElevatedScript([string]$Script) {
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Script))
+    try {
+        $process = Start-Process -FilePath "powershell.exe" -Verb RunAs `
+            -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encoded) `
+            -Wait -PassThru
+        return ($process.ExitCode -eq 0)
+    } catch {
+        Write-Step "elevation cancelled or failed: $_"
+        return $false
+    }
+}
+
 function Stop-WithError([string]$Message) {
     Write-Host "[model-depot] ERROR: $Message" -ForegroundColor Red
     exit 1
@@ -130,7 +149,9 @@ function Invoke-Compose {
     $previous = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        & docker @all
+        # Out-Host keeps native stdout out of this function's return value; the
+        # exit code is the only thing callers should see.
+        & docker @all | Out-Host
     } finally {
         $ErrorActionPreference = $previous
     }
@@ -146,6 +167,13 @@ function Ensure-Docker {
 
     & docker info *> $null
     if ($LASTEXITCODE -eq 0) { return }
+
+    $wslService = Get-Service -Name "wslservice" -ErrorAction SilentlyContinue
+    if ($wslService -and $wslService.Status -ne "Running") {
+        try { Start-Service -Name "wslservice" -ErrorAction Stop } catch {
+            Write-Step "wslservice not started (admin may be required): $_"
+        }
+    }
 
     Write-Step "starting Docker Desktop"
     & docker desktop start *> $null
@@ -298,9 +326,7 @@ function Start-Stack {
     Wait-ForHealth
     Write-Step "started"
     Show-Status
-    # Native docker output can leave a non-zero $LASTEXITCODE in PowerShell 5.1
-    # even after a successful start; the explicit exit keeps scripts honest.
-    exit 0
+    return $true
 }
 
 function Test-ModelDepotPorts {
@@ -371,22 +397,51 @@ function Stop-All {
     Write-Step "shutting down WSL"
     & wsl --shutdown *> $null
 
-    $exporter = Get-Service -Name "windows_exporter" -ErrorAction SilentlyContinue
-    if ($exporter) {
-        try {
-            if ($exporter.Status -ne "Stopped") {
-                Stop-Service -Name "windows_exporter" -Force -ErrorAction Stop
-            }
-            Set-Service -Name "windows_exporter" -StartupType Manual -ErrorAction Stop
-            Write-Step "windows_exporter stopped; StartupType=Manual"
-        } catch {
-            Write-Step "windows_exporter not stopped (admin required): $_"
+    $serviceScript = @'
+$ErrorActionPreference = "Stop"
+$failed = $false
+$exporter = Get-Service -Name "windows_exporter" -ErrorAction SilentlyContinue
+if ($exporter) {
+    try {
+        if ($exporter.Status -ne "Stopped") {
+            Stop-Service -Name "windows_exporter" -Force -ErrorAction Stop
         }
+        Set-Service -Name "windows_exporter" -StartupType Manual -ErrorAction Stop
+        Write-Host "windows_exporter stopped; StartupType=Manual"
+    } catch {
+        Write-Host "windows_exporter: $_"
+        $failed = $true
+    }
+}
+$wsl = Get-Service -Name "wslservice" -ErrorAction SilentlyContinue
+if ($wsl) {
+    try {
+        if ($wsl.Status -ne "Stopped") {
+            Stop-Service -Name "wslservice" -Force -ErrorAction Stop
+        }
+        Set-Service -Name "wslservice" -StartupType Manual -ErrorAction Stop
+        Write-Host "wslservice stopped; StartupType=Manual"
+    } catch {
+        Write-Host "wslservice: $_"
+        $failed = $true
+    }
+}
+if ($failed) { exit 1 }
+'@
+    if (Test-Admin) {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $serviceScript
+        $servicesOk = ($LASTEXITCODE -eq 0)
+    } else {
+        Write-Step "requesting admin for windows_exporter and wslservice"
+        $servicesOk = Invoke-ElevatedScript $serviceScript
+    }
+    if (-not $servicesOk) {
+        Write-Step "WARN: windows_exporter or wslservice could not be stopped; see the elevated log"
     }
 
-    Write-Step "stopped everything: stack, Docker Desktop, WSL; windows_exporter is Manual"
+    Write-Step "stopped everything: stack, Docker Desktop, WSL; services are Manual"
     Test-ModelDepotPorts | Out-Null
-    return $stackOk
+    return ($stackOk -and $servicesOk)
 }
 
 function Show-Status {
@@ -718,7 +773,7 @@ function Show-Logs {
 
 try {
     switch ($Command) {
-        "start" { Start-Stack }
+        "start" { Start-Stack | Out-Null; exit 0 }
         "stop" { if (Stop-Stack) { exit 0 } else { exit 1 } }
         "stop-all" { if (Stop-All) { exit 0 } else { exit 1 } }
         "status" { Ensure-Docker; Show-Status }

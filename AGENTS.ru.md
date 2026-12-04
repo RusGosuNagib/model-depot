@@ -237,9 +237,11 @@ Suggestions выводятся из fit; ничего не загружаетс�
   mounts медленные, inotify не работает; опрос каталога сделан намеренно.
   Задача resume после reboot пишет лог в
   `%TEMP%\model-depot-bootstrap.log`; если Docker не был готов, повтори
-  bootstrap. `server.ps1 stop-all -Force` останавливает ещё и Docker Desktop с
-  WSL, поэтому используй его только когда оператор хочет освободить всю машину.
-  В `MODELS_DIR` используй прямые слэши.
+  bootstrap. `server.ps1 stop-all -Force` останавливает ещё Docker Desktop, WSL,
+  `windows_exporter` и `wslservice` (службы становятся `Manual`, может
+  потребоваться UAC); используй его только когда оператор хочет освободить всю
+  машину. `start` при необходимости снова запускает `wslservice`. В `MODELS_DIR`
+  используй прямые слэши.
 - **Linux:** для NVIDIA поставь `nvidia-container-toolkit`. Не запускай стек от
   `root` на общих хостах. `server.sh install-service` добавляет systemd.
 - **macOS:** экспериментально. Docker не умеет Metal, поэтому `llama-swap` и
