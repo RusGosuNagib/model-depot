@@ -251,19 +251,20 @@ To free RAM/CPU for games or another workload, stop everything deliberately:
 .\platforms\windows\server.ps1 stop-all -Force
 ```
 
-`stop-all` stops the compose stack, Docker Desktop, WSL and `windows_exporter`
-(StartupType becomes `Manual`). It affects other Docker/WSL projects, hence the
-explicit `-Force`. To restore:
+`stop-all` stops the compose stack, Docker Desktop, WSL, `windows_exporter`
+and `wslservice` (both become `Manual`). It affects other Docker/WSL projects,
+hence the explicit `-Force`. Service changes may request UAC. To restore:
 
 ```powershell
+Start-Service wslservice
 docker desktop start
 .\platforms\windows\server.ps1 start
 Start-Service windows_exporter
 Set-Service windows_exporter -StartupType Automatic
 ```
 
-`wslservice` keeps `StartupType=Automatic`; after a reboot Windows may start it
-again, but it consumes negligible resources compared with the WSL VM.
+`server.ps1 start` starts `wslservice` automatically when it is stopped, but
+`windows_exporter` stays manual until you start it explicitly.
 
 ## Monitoring
 

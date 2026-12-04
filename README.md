@@ -112,8 +112,9 @@ Windows (`platforms/windows/server.ps1`) and Linux
 | `install-shortcuts` | desktop shortcuts (Windows/Linux) |
 
 On Windows, `server.ps1 stop-all -Force` is the explicit "free the machine"
-action: it stops the compose stack, Docker Desktop, WSL and `windows_exporter`.
-It affects other Docker projects; `STOP_SCOPE=stack` and plain `stop` do not.
+action: it stops the compose stack, Docker Desktop, WSL, `windows_exporter` and
+`wslservice` (the last two become `Manual`; UAC may be requested). It affects
+other Docker projects; `STOP_SCOPE=stack` and plain `stop` do not.
 
 ## Ports
 
