@@ -448,7 +448,12 @@ class ControlHttpTests(unittest.TestCase):
 
         def query(expression, start, _end, _step):
             if "llm_decode" in expression:
-                return [{"metric": {"model": "ready-model"}, "values": [[start, "12.5"]]}]
+                return [
+                    {
+                        "metric": {"model": "ready-model"},
+                        "values": [[start, "NaN"], [start + 60, "12.5"]],
+                    }
+                ]
             return []
 
         self.state._prom_query_range = query
@@ -459,7 +464,23 @@ class ControlHttpTests(unittest.TestCase):
         self.assertEqual(payload["step"], 15)
         decode = next(panel for panel in payload["panels"] if panel["id"] == "decode")
         self.assertEqual(decode["series"][0]["label"], "ready-model")
-        self.assertEqual(decode["series"][0]["points"][0][1], 12.5)
+        points = decode["series"][0]["points"]
+        self.assertEqual(len(points), 1)
+        self.assertEqual(points[0][1], 12.5)
+        json.dumps(payload, allow_nan=False)
+
+    def test_charts_api_never_emits_nan(self) -> None:
+        self.state._prom_query_range = lambda *_args: [
+            {"metric": {"model": "ready-model"}, "values": [[1, "NaN"]]}
+        ]
+        server = self.start_server()
+
+        status, _, body = self.get(server, "/api/charts?range=1h")
+        payload = json.loads(body)
+
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["enabled"])
+        self.assertNotIn(b"NaN", body)
 
     def test_logs_api_degrades_without_loki(self) -> None:
         self.state.loki_url = ""

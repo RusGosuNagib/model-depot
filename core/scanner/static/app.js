@@ -58,14 +58,18 @@
   async function api(path) {
     const response = await fetch(path, { headers: { Accept: "application/json" }, cache: "no-store" });
     let body = null;
+    let parseFailed = false;
     try {
       body = await response.json();
     } catch (_) {
-      body = null;
+      parseFailed = true;
     }
     if (!response.ok) {
       const code = body && (body.code || body.error);
       throw new Error(code ? `${path}: ${code}` : `${path}: HTTP ${response.status}`);
+    }
+    if (parseFailed) {
+      throw new Error(`${path}: invalid JSON response`);
     }
     return body;
   }
@@ -502,6 +506,7 @@
         api(`/api/charts?range=${encodeURIComponent(chartRange)}`),
         api(`/api/state_timeline?range=${encodeURIComponent(chartRange)}`),
       ]);
+      if (!data) throw new Error("/api/charts returned an empty response");
       updateEngine(data.engine_reachable);
       const buttons = ["15m", "1h", "6h", "24h"].map((range) =>
         el("button", {

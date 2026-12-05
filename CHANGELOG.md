@@ -17,6 +17,11 @@ match the version.
 - README now describes the full dashboard surface: engine controls, PromQL and
   LogQL Explore, the streaming playground and the `/graphs` chart page.
 
+### Fixed
+
+- `/api/charts` and `/api/explore/prom` omit `NaN` and infinite samples instead
+  of emitting invalid JSON that the browser cannot parse.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

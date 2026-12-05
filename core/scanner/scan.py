@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
 import os
 import re
 import shutil
@@ -1248,9 +1249,12 @@ class AppState:
                     points = []
                     for timestamp, value in item.get("values") or []:
                         try:
-                            points.append([float(timestamp), float(value)])
+                            point = [float(timestamp), float(value)]
                         except (TypeError, ValueError):
                             continue
+                        if not all(math.isfinite(part) for part in point):
+                            continue
+                        points.append(point)
                     if points:
                         series.append(
                             {"label": str(series_label), "points": points}
@@ -1527,9 +1531,12 @@ class AppState:
                 points = []
                 for timestamp, value in values:
                     try:
-                        points.append([float(timestamp), float(value)])
+                        point = [float(timestamp), float(value)]
                     except (TypeError, ValueError):
                         continue
+                    if not all(math.isfinite(part) for part in point):
+                        continue
+                    points.append(point)
                 if points:
                     series.append({"label": str(label), "points": points})
                 continue
@@ -1537,6 +1544,8 @@ class AppState:
                 try:
                     value = float(item["value"][1])
                 except (TypeError, ValueError, IndexError):
+                    continue
+                if not math.isfinite(value):
                     continue
                 rows.append({"labels": metric, "value": value})
         return {
@@ -1759,7 +1768,7 @@ def make_handler(state: AppState):
             self.wfile.write(body)
 
         def _json(self, status: int, data: Any) -> None:
-            body = json.dumps(data, ensure_ascii=False).encode()
+            body = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
             self._send(status, "application/json", body)
 
         def _read_json(self) -> dict[str, Any]:
