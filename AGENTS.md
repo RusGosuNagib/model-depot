@@ -174,6 +174,10 @@ There is no Python formatter or linter config; do not invent one.
 - `verify` calls `/preflight/<id>` first, then cold starts, swaps and the unload
   check. Stricter runs: `-Swaps 10` (Windows), `SWAPS=10 ... verify` (Linux).
 
+<a href="docs/assets/diagrams/en/19-interaction-overview.png"><img src="docs/assets/diagrams/en/19-interaction-overview.png" alt="Runtime interaction overview" width="100%"></a>
+
+*Runtime loops: startup, scan, state and HTTP. [Editable source](docs/DIAGRAMS.md)*
+
 ## Logs and captures
 
 - Control logs are one JSON object per line. `Authorization`, `api_key`, `token`

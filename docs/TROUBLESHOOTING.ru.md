@@ -32,6 +32,10 @@
 - `ttl` управляет тем, сколько модель остаётся тёплой. Больший TTL избавляет от
   повторных холодных стартов.
 
+<a href="assets/diagrams/ru/14-sequence-cold-start.png"><img src="assets/diagrams/ru/14-sequence-cold-start.png" alt="Холодный старт и переключение" width="100%"></a>
+
+*Последовательность холодного старта и переключения. [Editable source](DIAGRAMS.ru.md)*
+
 ## Не работает tool calling
 
 - Добавь `tools: true` в `overrides.yaml` модели, чтобы передавался `--jinja`.
@@ -127,6 +131,10 @@ docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
 
 Состояние хранится в `config/data/state.json`. Удаляй его, только если хочешь
 сбросить сохранённую историю `last_error`.
+
+<a href="assets/diagrams/ru/16-state-machine.png"><img src="assets/diagrams/ru/16-state-machine.png" alt="Конечный автомат жизненного цикла" width="100%"></a>
+
+*Состояния и переходы жизненного цикла за `/state`. [Editable source](DIAGRAMS.ru.md)*
 
 ## Перепутаны порты: API, control или Loki
 

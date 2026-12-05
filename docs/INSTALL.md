@@ -171,6 +171,10 @@ Check `http://localhost:8080/v1/models` and `http://localhost:8080/ui`.
 .\platforms\windows\server.ps1 verify
 ```
 
+<a href="assets/diagrams/en/12-use-cases.png"><img src="assets/diagrams/en/12-use-cases.png" alt="Use cases" width="100%"></a>
+
+*Use cases: doctor, preflight, refresh and verify. [Editable source](DIAGRAMS.md)*
+
 For a stricter check:
 
 ```powershell

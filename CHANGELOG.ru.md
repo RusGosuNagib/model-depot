@@ -10,6 +10,15 @@
 `CHANGELOG.md`. Тест версии и CI падают, если последний раздел не совпадает с
 версией.
 
+## [0.1.7] - 2026-12-05
+
+### Изменено
+
+- Превью диаграмм архитектуры встроены в `README.ru.md`,
+  `docs/PLATFORMS.ru.md`, `docs/MONITORING.ru.md`,
+  `docs/TROUBLESHOOTING.ru.md`, `docs/ADDING-A-MODEL.ru.md`,
+  `docs/INSTALL.ru.md` и `AGENTS.ru.md` рядом с описываемыми сценариями.
+
 ## [0.1.6] - 2026-12-05
 
 ### Добавлено

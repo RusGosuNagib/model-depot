@@ -38,6 +38,10 @@ Prometheus, поэтому страница графиков называетс�
 Grafana остаётся полезной как необязательный deep-dive; для дашборда она не
 нужна.
 
+<a href="assets/diagrams/ru/15-sequence-dashboard.png"><img src="assets/diagrams/ru/15-sequence-dashboard.png" alt="Чтение дашборда" width="100%"></a>
+
+*Чтение дашборда: браузер остаётся на origin control. [Editable source](DIAGRAMS.ru.md)*
+
 ## Что собирается
 
 | Источник | Метрики |
@@ -97,6 +101,10 @@ Control выводит одно наблюдаемое состояние на �
 | `failed` | последняя загрузка/запрос упали; причина в `last_error` |
 | `unavailable` | движок недоступен или вердикт модели `too_big`/`error` |
 
+<a href="assets/diagrams/ru/16-state-machine.png"><img src="assets/diagrams/ru/16-state-machine.png" alt="Конечный автомат жизненного цикла" width="100%"></a>
+
+*Наблюдаемые состояния и переходы жизненного цикла. [Editable source](DIAGRAMS.ru.md)*
+
 `GET /state` отдаёт текущие состояния, `state_since` и `last_error`:
 
 ```json
@@ -139,6 +147,10 @@ Control выводит одно наблюдаемое состояние на �
 Перезапись конфига при каждом изменении состояния заставляла бы llama-swap
 перезагружаться и могла бы помешать работающей модели, поэтому агенты читают
 `/state` или метрики control.
+
+<a href="assets/diagrams/ru/18-timing.png"><img src="assets/diagrams/ru/18-timing.png" alt="Тайминг hot, warm и TTL" width="100%"></a>
+
+*Тайминг hot, warm и TTL (hot_window = 300 с, TTL = 3600 с). [Editable source](DIAGRAMS.ru.md)*
 
 ## Дашборды
 
