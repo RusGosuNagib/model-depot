@@ -1,106 +1,1260 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Калькулятор 3D-печати — эталон</title>
-  <style>
-    :root { color-scheme: light dark; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f5f6f8; color: #17202a; }
-    main { max-width: 760px; margin: 0 auto; padding: 24px; }
-    form { display: grid; gap: 14px; background: #fff; padding: 22px; border-radius: 14px; box-shadow: 0 8px 30px #0001; }
-    label { display: grid; gap: 5px; font-weight: 600; }
-    input, select, button { font: inherit; padding: 10px 12px; border: 1px solid #c8ced8; border-radius: 8px; }
-    button { background: #1769e0; color: #fff; border: 0; font-weight: 700; cursor: pointer; }
-    .error { color: #b42318; font-weight: 600; min-height: 1.5em; }
-    .results { margin-top: 20px; background: #fff; padding: 22px; border-radius: 14px; box-shadow: 0 8px 30px #0001; }
-    .total { font-size: 2rem; font-weight: 800; margin: 6px 0 16px; }
-    dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 20px; margin: 0; }
-    dt { color: #52606d; }
-    dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-    @media (max-width: 480px) {
-      main { padding: 12px; }
-      form, .results { padding: 16px; }
-      .total { font-size: 1.6rem; }
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Калькулятор стоимости 3D-печати</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #1a1d24;
+    --border: #2a2f3a;
+    --text: #e6e8ec;
+    --muted: #9aa3b2;
+    --accent: #4ade80;
+    --accent-dim: #2f6f4a;
+    --danger: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 24px 16px 60px;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 20px; }
+
+  .layout { display: grid; grid-template-columns: 280px 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+  }
+  .panel h2 { font-size: 14px; margin: 0 0 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } }
+
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 13px; margin-bottom: 5px; color: var(--muted); }
+  .field .hint { font-size: 11px; color: var(--muted); opacity: .7; }
+  input[type="number"], input[type="text"], select {
+    width: 100%;
+    background: #12151b;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 11px;
+    color: var(--text);
+    font-size: 15px;
+    outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent-dim); }
+  .helper { border-top: 1px dashed var(--border); margin-top: 8px; padding-top: 14px; }
+  .helper .row { display: flex; gap: 12px; }
+  .helper .row .field { flex: 1; }
+
+  .total { font-size: 38px; font-weight: 700; color: var(--accent); margin: 4px 0 16px; }
+  .total small { font-size: 17px; font-weight: 500; color: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td { padding: 7px 0; border-bottom: 1px solid var(--border); }
+  td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.strong td { font-weight: 700; }
+  tr.strong td:last-child { color: var(--text); }
+  tr.profit td { color: var(--accent); }
+
+  .btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .btn:hover { border-color: var(--accent-dim); color: var(--text); }
+  .btn.primary { border-color: var(--accent-dim); color: var(--text); background: #17251c; }
+  .btn.danger:hover { border-color: var(--danger); color: var(--danger); }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+
+  .seg { display: flex; gap: 6px; }
+  .seg-btn {
+    flex: 1;
+    background: #12151b;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 9px 8px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .seg-btn.active { border-color: var(--accent-dim); color: var(--text); background: #17251c; }
+  /* Модалка массового изменения */
+  .modal-overlay {
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(0,0,0,.6); backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .modal-overlay.hidden { display: none !important; }
+  .modal-box {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 24px; width: 100%; max-width: 400px;
+  }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .modal-head span { font-size: 16px; font-weight: 600; }
+  .modal-close { background: none; border: none; color: var(--muted); font-size: 22px; cursor: pointer; line-height: 1; padding: 0 4px; }
+  .modal-close:hover { color: var(--text); }
+  .modal-sub { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+
+  .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+  .tab {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 9px 16px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .tab.active { border-color: var(--accent-dim); color: var(--text); background: #17251c; }
+
+  /* Список проектов и фигурок */
+  .list { list-style: none; margin: 0 0 10px; padding: 0; }
+  .list li {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 9px 11px; border: 1px solid var(--border);
+    border-radius: 8px; margin-bottom: 6px; cursor: pointer; font-size: 14px;
+  }
+  .list li:hover { border-color: var(--accent-dim); }
+  .list li.active { border-color: var(--accent-dim); background: #17251c; }
+  .list li .meta { font-size: 11px; color: var(--muted); }
+  .list li .x { color: var(--muted); font-size: 16px; line-height: 1; padding: 0 4px; }
+  .list li .x:hover { color: var(--danger); }
+  .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+
+  .fig-badge { font-size: 11px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--border); color: var(--muted); }
+  .muted { color: var(--muted); }
+  .hidden { display: none !important; }
+
+  .report td.name { text-align: left; }
+  .report td.type { text-align: center; color: var(--muted); font-size: 12px; }
+</style>
 </head>
 <body>
-<main>
-  <h1>Калькулятор 3D-печати</h1>
-  <p>Расчёт стоимости заказа с материалом, станком, постобработкой и маржой.</p>
-  <form id="quote" novalidate>
-    <label>Материал
-      <select data-testid="material">
-        <option value="pla">PLA — 2.50 ₽/г</option>
-        <option value="petg">PETG — 3.00 ₽/г</option>
-        <option value="abs">ABS — 3.20 ₽/г</option>
-      </select>
-    </label>
-    <label>Вес, г <input data-testid="weight" type="number" min="0" step="any" value="100"></label>
-    <label>Время печати, ч <input data-testid="hours" type="number" min="0" step="any" value="5"></label>
-    <label>Количество <input data-testid="quantity" type="number" min="1" max="100" step="1" value="1"></label>
-    <label>Постобработка, % <input data-testid="post" type="number" min="0" max="100" step="any" value="0"></label>
-    <label>Маржа, % <input data-testid="margin" type="number" min="0" max="100" step="any" value="0"></label>
-    <button data-testid="calculate" type="submit">Рассчитать</button>
-    <div data-testid="error" class="error" hidden></div>
-  </form>
-  <section class="results" aria-live="polite">
-    <div class="total">Итого: <span data-testid="total">—</span></div>
-    <dl>
-      <dt>Материал</dt><dd data-testid="material-cost">—</dd>
-      <dt>Станок</dt><dd data-testid="machine-cost">—</dd>
-      <dt>Постобработка</dt><dd data-testid="post-cost">—</dd>
-      <dt>Маржа</dt><dd data-testid="margin-cost">—</dd>
-    </dl>
-  </section>
-</main>
+<div class="wrap">
+  <h1>Калькулятор стоимости 3D-печати</h1>
+  <p class="sub">Проекты хранятся в JSON-файлах в папке <code>projects/</code>. Изменения сохраняются автоматически.</p>
+
+  <div class="layout">
+    <!-- ЛЕВАЯ КОЛОНКА: проекты и фигурки -->
+    <div>
+      <div class="panel" style="margin-bottom:16px">
+        <h2>Проекты</h2>
+        <ul class="list" id="projectList"></ul>
+        <button class="btn primary" id="newProject" style="width:100%">+ Новый проект</button>
+      </div>
+
+      <div class="panel" id="figuresPanel">
+        <h2>Фигурки</h2>
+        <div class="field" style="margin-bottom:10px">
+          <input type="text" id="projectName" placeholder="Название проекта">
+        </div>
+        <ul class="list" id="figureList"></ul>
+        <button class="btn primary" id="newFigure" style="width:100%">+ Добавить фигурку</button>
+        <div class="btn-row">
+          <button class="btn" id="showReport" style="flex:1">Отчёт по проекту</button>
+          <button class="btn" id="bulkEditBtn">Массово</button>
+          <button class="btn danger" id="deleteProject">Удалить проект</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ПРАВАЯ КОЛОНКА: калькулятор фигурки / отчёт -->
+    <div>
+      <!-- Плейсхолдер, когда ничего не выбрано -->
+      <div class="panel" id="placeholder">
+        <p class="muted">Создайте проект и добавьте фигурку, чтобы начать расчёт.</p>
+      </div>
+
+      <!-- ОТЧЁТ ПО ПРОЕКТУ -->
+      <div class="panel hidden" id="reportView">
+        <h2>Отчёт по проекту</h2>
+
+        <div class="seg" style="max-width:560px; margin-bottom:16px">
+          <button type="button" class="seg-btn active" data-report="internal">Для себя</button>
+          <button type="button" class="seg-btn" data-report="client">Для клиента</button>
+          <button type="button" class="seg-btn" data-report="friends">Для своих</button>
+        </div>
+
+        <!-- Внутренний отчёт: с себестоимостью и прибылью -->
+        <div id="reportInternal">
+          <table class="report">
+            <thead>
+              <tr>
+                <td class="name"><b>Фигурка</b></td>
+                <td class="type"><b>Тип</b></td>
+                <td><b>Себестоимость</b></td>
+                <td><b>Цена</b></td>
+              </tr>
+            </thead>
+            <tbody id="reportBody"></tbody>
+            <tfoot>
+              <tr class="strong"><td class="name">Итого</td><td class="type"></td><td id="reportCost">0</td><td id="reportPrice">0</td></tr>
+              <tr class="profit"><td class="name">Прибыль</td><td class="type"></td><td colspan="2" id="reportProfit" style="text-align:right">0</td></tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <!-- Клиентский отчёт: только позиции и цена, без себестоимости/прибыли -->
+        <div id="reportClient" class="hidden">
+          <p class="muted" style="margin-top:0">Смета для клиента. Себестоимость и прибыль скрыты.</p>
+          <table class="report">
+            <thead>
+              <tr>
+                <td class="name"><b>Позиция</b></td>
+                <td><b>Цена</b></td>
+              </tr>
+            </thead>
+            <tbody id="clientBody"></tbody>
+            <tfoot>
+              <tr class="strong"><td class="name">Итого к оплате</td><td id="clientTotal">0</td></tr>
+            </tfoot>
+          </table>
+          <div class="btn-row">
+            <button class="btn" id="copyClient">Скопировать смету</button>
+          </div>
+        </div>
+
+        <!-- «Для своих»: только реальные затраты, без труда и наценки -->
+        <div id="reportFriends" class="hidden">
+          <p class="muted" style="margin-top:0">Цена по себестоимости: материалы, амортизация, электричество, расходники и файл. Без вашего времени и наценки — чтобы не уйти в минус.</p>
+          <table class="report">
+            <thead>
+              <tr>
+                <td class="name"><b>Позиция</b></td>
+                <td><b>Цена «для своих»</b></td>
+              </tr>
+            </thead>
+            <tbody id="friendsBody"></tbody>
+            <tfoot>
+              <tr class="strong"><td class="name">Итого</td><td id="friendsTotal">0</td></tr>
+            </tfoot>
+          </table>
+          <div class="btn-row">
+            <button class="btn" id="copyFriends">Скопировать</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- КАЛЬКУЛЯТОР ФИГУРКИ -->
+      <div id="calcView" class="hidden">
+        <div class="field" style="margin-bottom:16px">
+          <label for="figName">Название фигурки</label>
+          <input type="text" id="figName" placeholder="напр. Эльф 75 мм">
+        </div>
+
+        <div class="tabs">
+          <button type="button" class="tab active" data-tab="sla">Смола (SLA)</button>
+          <button type="button" class="tab" data-tab="fdm">FDM (пластик)</button>
+        </div>
+
+        <!-- ================= SLA ================= -->
+        <div class="grid2 tab-panel" id="tab-sla">
+          <div class="panel">
+            <h2>Параметры</h2>
+
+            <div class="field">
+              <label for="sla-preset">Пресет смолы</label>
+              <select id="sla-preset"></select>
+            </div>
+
+            <div class="field">
+              <label for="volume">Объём модели с поддержками, мл</label>
+              <input type="number" id="volume" value="40" min="0" step="0.1">
+            </div>
+
+            <div class="field">
+              <label for="pricePerMl">Цена смолы за 1 мл, руб</label>
+              <input type="number" id="pricePerMl" value="2" min="0" step="0.1">
+              <div class="helper">
+                <div class="row">
+                  <div class="field" style="margin-bottom:0">
+                    <label for="bottlePrice">Цена банки, руб</label>
+                    <input type="number" id="bottlePrice" min="0" step="1" placeholder="напр. 2000">
+                  </div>
+                  <div class="field" style="margin-bottom:0">
+                    <label for="bottleVolume">Объём банки, мл</label>
+                    <input type="number" id="bottleVolume" min="0" step="1" placeholder="напр. 1000">
+                  </div>
+                </div>
+                <div class="hint">Заполните банку — цена за мл посчитается автоматически.</div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="waste">Запас на отходы/налипание, %</label>
+              <input type="number" id="waste" value="10" min="0" step="1">
+              <div class="hint">Обычно 10–15%.</div>
+            </div>
+
+            <div class="field">
+              <label for="amort">Коэффициент амортизации, %</label>
+              <input type="number" id="amort" value="30" min="0" step="1">
+              <div class="hint">20–30% от стоимости смолы: LCD, FEP, износ.</div>
+            </div>
+
+            <div class="field">
+              <label for="printHours">Время печати, ч</label>
+              <input type="number" id="printHours" value="4" min="0" step="0.25">
+              <div class="hint">Из слайсера.</div>
+            </div>
+
+            <div class="field">
+              <label for="power">Средняя мощность за печать, Вт</label>
+              <input type="number" id="power" value="80" min="0" step="5">
+              <div class="hint">Anycubic Photon Mono M7 Pro: БП 240 Вт (пик), в среднем ~60–120 Вт с подогревом смолы.</div>
+            </div>
+
+            <div class="field">
+              <label for="kwhPrice">Цена электроэнергии, руб/кВт·ч</label>
+              <input type="number" id="kwhPrice" value="7.28" min="0" step="0.01">
+              <div class="hint">Из платёжки.</div>
+            </div>
+
+            <div class="field">
+              <label>Промывка</label>
+              <div class="seg">
+                <button type="button" class="seg-btn active" data-wash="alcohol">Спирт</button>
+                <button type="button" class="seg-btn" data-wash="water">Вода (моющаяся)</button>
+              </div>
+            </div>
+
+            <div class="field" id="alcohol-block">
+              <label for="alcohol">Спирт на промывку, руб</label>
+              <input type="number" id="alcohol" value="20" min="0" step="1">
+              <div class="hint">15–30 руб на заказ.</div>
+            </div>
+
+            <div id="water-block" style="display:none">
+              <div class="field">
+                <label for="waterPricePerM3">Цена воды за 1 м³, руб</label>
+                <input type="number" id="waterPricePerM3" value="28.52" min="0" step="0.01">
+              </div>
+              <div class="field">
+                <label for="waterLiters">Воды на деталь, л</label>
+                <input type="number" id="waterLiters" value="8" min="0" step="0.5">
+                <div class="hint">Зависит от наполнения бака для промывки.</div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="cleaning">Расходники для очистки, руб</label>
+              <input type="number" id="cleaning" value="25" min="0" step="1">
+              <div class="hint">Перчатки, салфетки, фильтры — 20–30 руб.</div>
+            </div>
+
+            <div class="field">
+              <label for="hours">Время работы, ч</label>
+              <input type="number" id="hours" value="1" min="0" step="0.25">
+              <div class="hint">Подготовка + постобработка.</div>
+            </div>
+
+            <div class="field">
+              <label for="rate">Ставка за час, руб/ч</label>
+              <input type="number" id="rate" value="300" min="0" step="10">
+            </div>
+
+            <div class="field">
+              <label for="fileCost">Стоимость файла/модели, руб</label>
+              <input type="number" id="fileCost" value="0" min="0" step="1">
+              <div class="hint">Если модель куплена (Patreon и т.п.).</div>
+            </div>
+
+            <div class="field">
+              <label for="margin">Наценка (прибыль и риски), %</label>
+              <input type="number" id="margin" value="30" min="0" step="1">
+              <div class="hint">Обычно 20–50%.</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2>Итог</h2>
+            <div class="total" id="total">0 <small>руб</small></div>
+            <table>
+              <tbody>
+                <tr><td>Смола (с запасом)</td><td id="r-resin">0</td></tr>
+                <tr><td>Амортизация</td><td id="r-amort">0</td></tr>
+                <tr><td>Электричество</td><td id="r-power">0</td></tr>
+                <tr><td>Промывка + очистка</td><td id="r-consum">0</td></tr>
+                <tr><td>Труд</td><td id="r-labor">0</td></tr>
+                <tr><td>Стоимость файла</td><td id="r-file">0</td></tr>
+                <tr class="strong"><td>Себестоимость</td><td id="r-cost">0</td></tr>
+                <tr class="profit"><td>Маржа</td><td id="r-margin">0</td></tr>
+                <tr><td class="muted">Рентабельность</td><td id="r-marginpct" class="muted">0%</td></tr>
+                <tr class="strong"><td>Цена</td><td id="r-price">0</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- ================= FDM ================= -->
+        <div class="grid2 tab-panel" id="tab-fdm" style="display:none">
+          <div class="panel">
+            <h2>Параметры</h2>
+
+            <div class="field">
+              <label for="f-preset">Пресет филамента</label>
+              <select id="f-preset"></select>
+            </div>
+
+            <div class="field">
+              <label for="f-weight">Вес детали, г</label>
+              <input type="number" id="f-weight" value="50" min="0" step="1">
+              <div class="hint">Слайсер показывает вес филамента на деталь.</div>
+            </div>
+
+            <div class="field">
+              <label for="f-pricePerG">Цена филамента за 1 г, руб</label>
+              <input type="number" id="f-pricePerG" value="1.5" min="0" step="0.1">
+              <div class="helper">
+                <div class="row">
+                  <div class="field" style="margin-bottom:0">
+                    <label for="f-spoolPrice">Цена катушки, руб</label>
+                    <input type="number" id="f-spoolPrice" min="0" step="1" placeholder="напр. 1500">
+                  </div>
+                  <div class="field" style="margin-bottom:0">
+                    <label for="f-spoolWeight">Вес катушки, г</label>
+                    <input type="number" id="f-spoolWeight" min="0" step="1" placeholder="напр. 1000">
+                  </div>
+                </div>
+                <div class="hint">Заполните катушку — цена за грамм посчитается автоматически.</div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="f-waste">Запас на брак/поддержки, %</label>
+              <input type="number" id="f-waste" value="10" min="0" step="1">
+              <div class="hint">Первый слой, поддержки, черновики.</div>
+            </div>
+
+            <div class="field">
+              <label for="f-printHours">Время печати, ч</label>
+              <input type="number" id="f-printHours" value="5" min="0" step="0.25">
+              <div class="hint">Из слайсера. Влияет на электричество и амортизацию.</div>
+            </div>
+
+            <div class="field">
+              <label for="f-power">Средняя мощность за печать, Вт</label>
+              <input type="number" id="f-power" value="100" min="0" step="10">
+              <div class="hint">Bambu Lab A1: пик 1300 Вт (разогрев стола), в среднем ~80–120 Вт.</div>
+            </div>
+
+            <div class="field">
+              <label for="f-kwhPrice">Цена электроэнергии, руб/кВт·ч</label>
+              <input type="number" id="f-kwhPrice" value="7.28" min="0" step="0.01">
+              <div class="hint">Из платёжки.</div>
+            </div>
+
+            <div class="field">
+              <label for="f-amortPerHour">Амортизация принтера, руб/ч печати</label>
+              <input type="number" id="f-amortPerHour" value="5" min="0" step="1">
+              <div class="hint">Сопло, ремни, хотэнд, ПТФЕ, износ — на час печати.</div>
+            </div>
+
+            <div class="field">
+              <label for="f-hours">Время работы, ч</label>
+              <input type="number" id="f-hours" value="0.5" min="0" step="0.25">
+              <div class="hint">Подготовка модели + постобработка.</div>
+            </div>
+
+            <div class="field">
+              <label for="f-rate">Ставка за час, руб/ч</label>
+              <input type="number" id="f-rate" value="300" min="0" step="10">
+            </div>
+
+            <div class="field">
+              <label for="f-fileCost">Стоимость файла/модели, руб</label>
+              <input type="number" id="f-fileCost" value="0" min="0" step="1">
+              <div class="hint">Если модель куплена.</div>
+            </div>
+
+            <div class="field">
+              <label for="f-margin">Наценка (прибыль и риски), %</label>
+              <input type="number" id="f-margin" value="30" min="0" step="1">
+              <div class="hint">Обычно 20–50%.</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2>Итог</h2>
+            <div class="total" id="f-total">0 <small>руб</small></div>
+            <table>
+              <tbody>
+                <tr><td>Филамент (с запасом)</td><td id="fr-mat">0</td></tr>
+                <tr><td>Электричество</td><td id="fr-power">0</td></tr>
+                <tr><td>Амортизация принтера</td><td id="fr-amort">0</td></tr>
+                <tr><td>Труд</td><td id="fr-labor">0</td></tr>
+                <tr><td>Стоимость файла</td><td id="fr-file">0</td></tr>
+                <tr class="strong"><td>Себестоимость</td><td id="fr-cost">0</td></tr>
+                <tr class="profit"><td>Маржа</td><td id="fr-margin">0</td></tr>
+                <tr><td class="muted">Рентабельность</td><td id="fr-marginpct" class="muted">0%</td></tr>
+                <tr class="strong"><td>Цена</td><td id="fr-price">0</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="bulkModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <span>Массовое изменение</span>
+      <button class="modal-close" id="bulkClose">×</button>
+    </div>
+    <p class="modal-sub">Выбранное значение будет применено ко всем фигуркам в проекте.</p>
+    <div class="field">
+      <label for="bulkParam" style="font-size:13px;color:var(--muted)">Параметр</label>
+      <select id="bulkParam"></select>
+    </div>
+    <div class="field" style="margin-top:12px">
+      <label for="bulkValue" style="font-size:13px;color:var(--muted)">Новое значение</label>
+      <input type="number" id="bulkValue" min="0" step="any" placeholder="введите число">
+    </div>
+    <div style="display:flex;gap:8px;margin-top:18px">
+      <button class="btn primary" id="bulkApply" style="flex:1">Применить ко всем</button>
+      <button class="btn" id="bulkCancel">Отмена</button>
+    </div>
+  </div>
+</div>
+
 <script>
-  const prices = { pla: 2.5, petg: 3, abs: 3.2 };
-  const amount = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
-  const money = (value) => `${amount(value).toFixed(2)} ₽`;
-  const field = (id) => document.querySelector(`[data-testid="${id}"]`);
+// ================== Пресеты материалов ==================
+// value = руб за мл (SLA) или руб за грамм (FDM). Правь под свои закупки.
+var SLA_PRESETS = [
+  { label: "— вручную —", value: null },
+  { label: "Стандартная смола (~2 руб/мл)", value: 2 },
+  { label: "Водосмываемая (~2.2 руб/мл)", value: 2.2 },
+  { label: "ABS-like / Tough (~3 руб/мл)", value: 3 },
+  { label: "Model / прочная детализация (~3.5 руб/мл)", value: 3.5 }
+];
+var FDM_PRESETS = [
+  { label: "— вручную —", value: null },
+  { label: "PLA (~1.5 руб/г)", value: 1.5 },
+  { label: "PETG (~1.8 руб/г)", value: 1.8 },
+  { label: "ABS (~1.7 руб/г)", value: 1.7 },
+  { label: "TPU гибкий (~2.5 руб/г)", value: 2.5 }
+];
 
-  document.getElementById("quote").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const material = field("material").value;
-    const weight = Number(field("weight").value);
-    const hours = Number(field("hours").value);
-    const quantity = Number(field("quantity").value);
-    const post = Number(field("post").value);
-    const margin = Number(field("margin").value);
-    const error = field("error");
+// ================== Поля ==================
+var slaIds = ["volume","pricePerMl","bottlePrice","bottleVolume","waste","amort",
+              "printHours","power","kwhPrice",
+              "alcohol","waterPricePerM3","waterLiters","cleaning","hours","rate","fileCost","margin"];
+var fdmIds = ["f-weight","f-pricePerG","f-spoolPrice","f-spoolWeight","f-waste",
+              "f-printHours","f-power","f-kwhPrice","f-amortPerHour",
+              "f-hours","f-rate","f-fileCost","f-margin"];
 
-    if (!prices[material] || !Number.isFinite(weight) || weight <= 0 ||
-        !Number.isFinite(hours) || hours <= 0 ||
-        !Number.isInteger(quantity) || quantity < 1 || quantity > 100 ||
-        !Number.isFinite(post) || post < 0 || post > 100 ||
-        !Number.isFinite(margin) || margin < 0 || margin > 100) {
-      error.textContent = "Проверьте значения: вес и часы больше нуля, количество 1–100, проценты 0–100.";
-      error.hidden = false;
-      field("total").textContent = "—";
-      for (const id of ["material-cost", "machine-cost", "post-cost", "margin-cost"]) {
-        field(id).textContent = "—";
-      }
+var slaDefaults = {
+  volume:"40", pricePerMl:"2", bottlePrice:"", bottleVolume:"",
+  waste:"10", amort:"30", printHours:"4", power:"80", kwhPrice:"7.28",
+  alcohol:"20", waterPricePerM3:"28.52", waterLiters:"8", cleaning:"25",
+  hours:"1", rate:"300", fileCost:"0", margin:"30"
+};
+var fdmDefaults = {
+  "f-weight":"50","f-pricePerG":"1.5","f-spoolPrice":"","f-spoolWeight":"",
+  "f-waste":"10","f-printHours":"5","f-power":"100","f-kwhPrice":"7.28",
+  "f-amortPerHour":"5","f-hours":"0.5","f-rate":"300","f-fileCost":"0","f-margin":"30"
+};
+
+function el(id){ return document.getElementById(id); }
+function num(id){
+  var raw = el(id).value;
+  if (raw === null || raw === undefined) return 0;
+  var v = parseFloat(String(raw).replace(",", "."));
+  if (!isFinite(v) || v < 0) return 0;
+  return v;
+}
+function fmt(n){ return Math.round(n).toLocaleString("ru-RU"); }
+
+// ================== Состояние ==================
+var projects = [];       // список {id,name,updatedAt,figuresCount}
+var current = null;      // текущий загруженный проект {id,name,figures:[]}
+var currentFigureIdx = -1;
+var saveTimer = null;
+
+// ================== Расчёты (возвращают структуру) ==================
+function computeSla(f){
+  var d = f.data;
+  function g(k){ var v = parseFloat(String(d[k]==null?"":d[k]).replace(",",".")); return (isFinite(v)&&v>=0)?v:0; }
+
+  var resin = g("volume") * g("pricePerMl") * (1 + g("waste")/100);
+  var amort = resin * (g("amort")/100);
+  var power = g("printHours") * (g("power")/1000) * g("kwhPrice");
+  var wash = (d.washMode === "water")
+    ? g("waterLiters") * (g("waterPricePerM3")/1000)
+    : g("alcohol");
+  var consum = wash + g("cleaning");
+  var labor = g("hours") * g("rate");
+  var cost = resin + amort + power + consum + labor + g("fileCost");
+  var marginSum = cost * (g("margin")/100);
+  var price = Math.round(cost + marginSum);
+  var marginPct = cost > 0 ? (marginSum/cost*100) : 0;
+  // «Для своих»: только реальные затраты, без труда и наценки.
+  var priceForFriends = Math.round(resin + amort + power + consum + g("fileCost"));
+  return { resin, amort, power, consum, labor, file:g("fileCost"), cost, marginSum, marginPct, price, priceForFriends };
+}
+
+function computeFdm(f){
+  var d = f.data;
+  function g(k){ var v = parseFloat(String(d[k]==null?"":d[k]).replace(",",".")); return (isFinite(v)&&v>=0)?v:0; }
+
+  var material = g("f-weight") * g("f-pricePerG") * (1 + g("f-waste")/100);
+  var power = g("f-printHours") * (g("f-power")/1000) * g("f-kwhPrice");
+  var amort = g("f-printHours") * g("f-amortPerHour");
+  var labor = g("f-hours") * g("f-rate");
+  var cost = material + power + amort + labor + g("f-fileCost");
+  var marginSum = cost * (g("f-margin")/100);
+  var price = Math.round(cost + marginSum);
+  var marginPct = cost > 0 ? (marginSum/cost*100) : 0;
+  // «Для своих»: только реальные затраты, без труда и наценки.
+  var priceForFriends = Math.round(material + power + amort + g("f-fileCost"));
+  return { material, power, amort, labor, file:g("f-fileCost"), cost, marginSum, marginPct, price, priceForFriends };
+}
+
+function computeFigure(f){
+  return f.type === "fdm" ? computeFdm(f) : computeSla(f);
+}
+
+// ================== Сбор/раскладка данных формы ==================
+function collectForm(type){
+  var d = {};
+  if (type === "sla") {
+    slaIds.forEach(function(id){ d[id] = el(id).value; });
+    d.washMode = washMode;
+  } else {
+    fdmIds.forEach(function(id){ d[id] = el(id).value; });
+  }
+  return d;
+}
+
+function fillForm(f){
+  if (f.type === "fdm") {
+    fdmIds.forEach(function(id){ el(id).value = (f.data[id] != null ? f.data[id] : fdmDefaults[id]); });
+    setTab("fdm");
+  } else {
+    slaIds.forEach(function(id){ el(id).value = (f.data[id] != null ? f.data[id] : slaDefaults[id]); });
+    washMode = (f.data.washMode === "water") ? "water" : "alcohol";
+    applyWashMode();
+    setTab("sla");
+  }
+}
+
+// ================== Отрисовка итогов текущей формы ==================
+function renderSla(){
+  var f = { type:"sla", data: collectForm("sla") };
+  // автоподсчёт цены за мл из банки
+  var bp = num("bottlePrice"), bv = num("bottleVolume");
+  if (bp > 0 && bv > 0) { el("pricePerMl").value = (bp/bv).toFixed(3).replace(/\.?0+$/, ""); f.data.pricePerMl = el("pricePerMl").value; }
+
+  var r = computeSla(f);
+  el("r-resin").textContent = fmt(r.resin);
+  el("r-amort").textContent = fmt(r.amort);
+  el("r-power").textContent = fmt(r.power);
+  el("r-consum").textContent = fmt(r.consum);
+  el("r-labor").textContent = fmt(r.labor);
+  el("r-file").textContent = fmt(r.file);
+  el("r-cost").textContent = fmt(r.cost);
+  el("r-margin").textContent = fmt(r.marginSum);
+  el("r-marginpct").textContent = r.marginPct.toFixed(0) + "%";
+  el("r-price").textContent = fmt(r.price) + " ₽";
+  el("total").innerHTML = fmt(r.price) + ' <small>₽</small>';
+}
+
+function renderFdm(){
+  var f = { type:"fdm", data: collectForm("fdm") };
+  var sp = num("f-spoolPrice"), sw = num("f-spoolWeight");
+  if (sp > 0 && sw > 0) { el("f-pricePerG").value = (sp/sw).toFixed(3).replace(/\.?0+$/, ""); f.data["f-pricePerG"] = el("f-pricePerG").value; }
+
+  var r = computeFdm(f);
+  el("fr-mat").textContent = fmt(r.material);
+  el("fr-power").textContent = fmt(r.power);
+  el("fr-amort").textContent = fmt(r.amort);
+  el("fr-labor").textContent = fmt(r.labor);
+  el("fr-file").textContent = fmt(r.file);
+  el("fr-cost").textContent = fmt(r.cost);
+  el("fr-margin").textContent = fmt(r.marginSum);
+  el("fr-marginpct").textContent = r.marginPct.toFixed(0) + "%";
+  el("fr-price").textContent = fmt(r.price) + " ₽";
+  el("f-total").innerHTML = fmt(r.price) + ' <small>₽</small>';
+}
+
+// Пересчёт активной формы + запись в модель + автосохранение.
+function recalcAndStore(){
+  if (!current || currentFigureIdx < 0) return;
+  var fig = current.figures[currentFigureIdx];
+  fig.type = activeTab;
+  fig.name = el("figName").value;
+  fig.data = collectForm(activeTab);
+  if (activeTab === "sla") renderSla(); else renderFdm();
+  fig.result = computeFigure(fig);
+  renderFigureList();
+  scheduleSave();
+}
+
+// ================== Промывка / вкладки ==================
+var washMode = "alcohol";
+var activeTab = "sla";
+
+function applyWashMode(){
+  el("alcohol-block").style.display = (washMode === "alcohol") ? "" : "none";
+  el("water-block").style.display   = (washMode === "water")   ? "" : "none";
+  document.querySelectorAll(".seg-btn").forEach(function(b){
+    b.classList.toggle("active", b.getAttribute("data-wash") === washMode);
+  });
+}
+function setTab(tab){
+  activeTab = tab;
+  el("tab-sla").style.display = (tab === "sla") ? "" : "none";
+  el("tab-fdm").style.display = (tab === "fdm") ? "" : "none";
+  document.querySelectorAll(".tab").forEach(function(t){
+    t.classList.toggle("active", t.getAttribute("data-tab") === tab);
+  });
+}
+
+// ================== Пресеты (заполнение select) ==================
+function fillPresetSelect(id, presets){
+  console.log("DEBUG: fillPresetSelect(" + id + ")");
+  var s = el(id);
+  s.innerHTML = "";
+  presets.forEach(function(p, i){
+    var o = document.createElement("option");
+    o.value = String(i);
+    o.textContent = p.label;
+    s.appendChild(o);
+  });
+}
+
+// ================== Local storage API ==================
+// The reference runs from file://. Instead of the real calculator's small JSON
+// server, projects live in localStorage behind the same /api/projects shape.
+var STORE_KEY = "print-calculator-projects";
+
+function readStore(){
+  try { return JSON.parse(localStorage.getItem(STORE_KEY) || "{}") || {}; }
+  catch (e) { return {}; }
+}
+function writeStore(store){
+  localStorage.setItem(STORE_KEY, JSON.stringify(store));
+}
+function api(method, url, body){
+  var match = String(url).match(/^\/api\/projects(?:\/(.+))?$/);
+  if (!match) return Promise.reject(new Error("unsupported URL " + url));
+  var id = match[1] ? decodeURIComponent(match[1]) : null;
+  var store = readStore();
+
+  if (method === "GET" && !id) {
+    var list = Object.keys(store).map(function(key){
+      var p = store[key];
+      return { id: p.id, name: p.name, updatedAt: p.updatedAt, figuresCount: (p.figures || []).length };
+    }).sort(function(a, b){ return (b.updatedAt || 0) - (a.updatedAt || 0); });
+    return Promise.resolve(list);
+  }
+  if (method === "GET" && id) {
+    return store[id] ? Promise.resolve(store[id]) : Promise.reject(new Error("HTTP 404"));
+  }
+  if (method === "PUT" && id) {
+    var saved = Object.assign({}, body, { id: id, updatedAt: Date.now() });
+    store[id] = saved;
+    writeStore(store);
+    return Promise.resolve(saved);
+  }
+  if (method === "DELETE" && id) {
+    delete store[id];
+    writeStore(store);
+    return Promise.resolve({ ok: true });
+  }
+  return Promise.reject(new Error("unsupported request"));
+}
+
+function loadProjectsList(){
+  return api("GET", "/api/projects").then(function(list){
+    projects = list;
+    renderProjectList();
+  });
+}
+
+function openProject(id){
+  return api("GET", "/api/projects/" + encodeURIComponent(id)).then(function(p){
+    current = p;
+    if (!Array.isArray(current.figures)) current.figures = [];
+    currentFigureIdx = current.figures.length ? 0 : -1;
+    el("projectName").value = current.name || "";
+    renderProjectList();
+    renderFigureList();
+    if (currentFigureIdx >= 0) openFigure(currentFigureIdx); else showPlaceholder();
+  });
+}
+
+function scheduleSave(){
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveProject, 400);
+}
+
+function saveProject(){
+  if (!current) return;
+  current.name = el("projectName").value || "Проект";
+  api("PUT", "/api/projects/" + encodeURIComponent(current.id), current)
+    .then(function(saved){
+      current.updatedAt = saved.updatedAt;
+      // Обновим строку в списке без полной перезагрузки.
+      var item = projects.find(function(x){ return x.id === current.id; });
+      if (item){ item.name = current.name; item.updatedAt = current.updatedAt; item.figuresCount = current.figures.length; }
+      else { loadProjectsList(); }
+      renderProjectList();
+    })
+    .catch(function(e){ console.error("save failed", e); });
+}
+
+// ================== Рендер списков ==================
+function renderProjectList(){
+  var ul = el("projectList");
+  ul.innerHTML = "";
+  if (!projects.length){ ul.innerHTML = '<div class="empty">Пока нет проектов.</div>'; return; }
+  projects.forEach(function(p){
+    var li = document.createElement("li");
+    if (current && p.id === current.id) li.classList.add("active");
+    var left = document.createElement("div");
+    left.innerHTML = '<div>' + escapeHtml(p.name) + '</div><div class="meta">' + (p.figuresCount||0) + ' фиг.</div>';
+    left.style.flex = "1";
+    left.onclick = function(){ openProject(p.id); };
+    var x = document.createElement("span");
+    x.className = "x"; x.textContent = "×"; x.title = "Удалить";
+    x.onclick = function(ev){ ev.stopPropagation(); removeProject(p.id); };
+    li.appendChild(left); li.appendChild(x);
+    ul.appendChild(li);
+  });
+}
+
+function renderFigureList(){
+  var ul = el("figureList");
+  ul.innerHTML = "";
+  if (!current){ ul.innerHTML = '<div class="empty">Выберите проект.</div>'; return; }
+  if (!current.figures.length){ ul.innerHTML = '<div class="empty">Фигурок пока нет.</div>'; return; }
+  current.figures.forEach(function(f, i){
+    var li = document.createElement("li");
+    if (i === currentFigureIdx) li.classList.add("active");
+    var price = f.result ? f.result.price : (computeFigure(f).price);
+    var left = document.createElement("div");
+    left.style.flex = "1";
+    left.innerHTML = '<div>' + escapeHtml(f.name || "Без названия") +
+      ' <span class="fig-badge">' + (f.type === "fdm" ? "FDM" : "SLA") + '</span></div>' +
+      '<div class="meta">' + fmt(price) + ' руб</div>';
+    left.onclick = function(){ openFigure(i); };
+    var x = document.createElement("span");
+    x.className = "x"; x.textContent = "×"; x.title = "Удалить";
+    x.onclick = function(ev){ ev.stopPropagation(); removeFigure(i); };
+    li.appendChild(left); li.appendChild(x);
+    ul.appendChild(li);
+  });
+}
+
+function escapeHtml(s){
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+
+// ================== Действия ==================
+function showPlaceholder(){
+  el("placeholder").classList.remove("hidden");
+  el("calcView").classList.add("hidden");
+  el("reportView").classList.add("hidden");
+}
+function showCalc(){
+  el("placeholder").classList.add("hidden");
+  el("calcView").classList.remove("hidden");
+  el("reportView").classList.add("hidden");
+}
+
+function newProject(){
+  var id = "proj-" + Date.now().toString(36);
+  var proj = { id: id, name: "Новый проект", figures: [] };
+  api("PUT", "/api/projects/" + id, proj).then(function(saved){
+    projects.unshift({ id: saved.id, name: saved.name, updatedAt: saved.updatedAt, figuresCount: 0 });
+    openProject(saved.id);
+  });
+}
+
+function removeProject(id){
+  if (!confirm("Удалить проект целиком?")) return;
+  api("DELETE", "/api/projects/" + encodeURIComponent(id)).then(function(){
+    projects = projects.filter(function(x){ return x.id !== id; });
+    if (current && current.id === id){ current = null; currentFigureIdx = -1; showPlaceholder(); }
+    renderProjectList(); renderFigureList();
+  });
+}
+
+function newFigure(){
+  if (!current) return;
+  var fig = { name: "Фигурка " + (current.figures.length + 1), type: "sla", data: {}, result: null };
+  // Заполним дефолтами SLA.
+  Object.keys(slaDefaults).forEach(function(k){ fig.data[k] = slaDefaults[k]; });
+  fig.data.washMode = "alcohol";
+  fig.result = computeSla(fig);
+  current.figures.push(fig);
+  currentFigureIdx = current.figures.length - 1;
+  renderFigureList();
+  openFigure(currentFigureIdx);
+  scheduleSave();
+}
+
+function removeFigure(i){
+  if (!current) return;
+  if (!confirm("Удалить фигурку?")) return;
+  current.figures.splice(i, 1);
+  if (currentFigureIdx >= current.figures.length) currentFigureIdx = current.figures.length - 1;
+  renderFigureList();
+  if (currentFigureIdx >= 0) openFigure(currentFigureIdx); else showPlaceholder();
+  scheduleSave();
+}
+
+function openFigure(i){
+  currentFigureIdx = i;
+  var fig = current.figures[i];
+  showCalc();
+  el("figName").value = fig.name || "";
+  fillForm(fig);
+  if (fig.type === "fdm") renderFdm(); else renderSla();
+  renderFigureList();
+}
+
+var reportMode = "internal"; // "internal" | "client"
+
+function applyReportMode(){
+  el("reportInternal").classList.toggle("hidden", reportMode !== "internal");
+  el("reportClient").classList.toggle("hidden", reportMode !== "client");
+  el("reportFriends").classList.toggle("hidden", reportMode !== "friends");
+  document.querySelectorAll("[data-report]").forEach(function(b){
+    b.classList.toggle("active", b.getAttribute("data-report") === reportMode);
+  });
+}
+
+function showReport(){
+  if (!current) return;
+  el("placeholder").classList.add("hidden");
+  el("calcView").classList.add("hidden");
+  el("reportView").classList.remove("hidden");
+
+  var tbody = el("reportBody");
+  var clientBody = el("clientBody");
+  var friendsBody = el("friendsBody");
+  tbody.innerHTML = "";
+  clientBody.innerHTML = "";
+  friendsBody.innerHTML = "";
+  var totalCost = 0, totalPrice = 0, totalFriends = 0;
+
+  current.figures.forEach(function(f){
+    var r = computeFigure(f);
+    totalCost += r.cost; totalPrice += r.price; totalFriends += r.priceForFriends;
+    var name = escapeHtml(f.name || "Без названия");
+
+    // Внутренняя таблица: себестоимость + цена.
+    var tr = document.createElement("tr");
+    tr.innerHTML = '<td class="name">' + name + '</td>' +
+                   '<td class="type">' + (f.type === "fdm" ? "FDM" : "SLA") + '</td>' +
+                   '<td>' + fmt(r.cost) + '</td>' +
+                   '<td>' + fmt(r.price) + '</td>';
+    tbody.appendChild(tr);
+
+    // Клиентская таблица: только позиция + цена.
+    var trc = document.createElement("tr");
+    trc.innerHTML = '<td class="name">' + name + '</td>' +
+                    '<td>' + fmt(r.price) + '</td>';
+    clientBody.appendChild(trc);
+
+    // «Для своих»: позиция + цена по себестоимости без труда/наценки.
+    var trf = document.createElement("tr");
+    trf.innerHTML = '<td class="name">' + name + '</td>' +
+                    '<td>' + fmt(r.priceForFriends) + '</td>';
+    friendsBody.appendChild(trf);
+  });
+
+  el("reportCost").textContent = fmt(totalCost) + " ₽";
+  el("reportPrice").textContent = fmt(totalPrice) + " ₽";
+  el("reportProfit").textContent = fmt(totalPrice - totalCost) + " ₽";
+  el("clientTotal").textContent = fmt(totalPrice) + " ₽";
+  el("friendsTotal").textContent = fmt(totalFriends) + " ₽";
+
+  applyReportMode();
+}
+
+// Текстовая смета. mode: "client" (цена) | "friends" (цена «для своих»).
+function reportText(mode){
+  if (!current) return "";
+  var isFriends = mode === "friends";
+  var lines = [];
+  lines.push("Смета: " + (current.name || "Проект"));
+  lines.push("");
+  var total = 0;
+  current.figures.forEach(function(f){
+    var r = computeFigure(f);
+    var p = isFriends ? r.priceForFriends : r.price;
+    total += p;
+    lines.push((f.name || "Без названия") + " — " + fmt(p) + " руб");
+  });
+  lines.push("");
+  lines.push((isFriends ? "Итого: " : "Итого к оплате: ") + fmt(total) + " руб");
+  return lines.join("\n");
+}
+
+// Запасной способ копирования, если Clipboard API недоступен.
+function fallbackCopy(text){
+  var ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.focus(); ta.select();
+  try { document.execCommand("copy"); } catch (e) {}
+  document.body.removeChild(ta);
+}
+
+// ================== Инициализация ==================
+function init(){
+  console.log("DEBUG: init() called");
+
+  // The reference keeps its original ids; expose the stable test ids the
+  // acceptance suite expects without duplicating the markup.
+  var TEST_IDS = {
+    newProject: "new-project",
+    projectList: "project-list",
+    projectName: "project-name",
+    newFigure: "new-figure",
+    figureList: "figure-list",
+    figName: "figure-name",
+    showReport: "show-report",
+    bulkEditBtn: "bulk-edit",
+    bulkModal: "bulk-modal",
+    bulkParam: "bulk-param",
+    bulkValue: "bulk-value",
+    bulkApply: "bulk-apply",
+    bulkClose: "bulk-close",
+    "sla-preset": "sla-preset",
+    volume: "sla-volume",
+    pricePerMl: "sla-price",
+    bottlePrice: "sla-bottle-price",
+    bottleVolume: "sla-bottle-volume",
+    waste: "sla-waste",
+    amort: "sla-amort",
+    printHours: "sla-print-hours",
+    power: "sla-power",
+    kwhPrice: "sla-kwh",
+    alcohol: "sla-alcohol",
+    waterPricePerM3: "sla-water-price",
+    waterLiters: "sla-water-liters",
+    cleaning: "sla-cleaning",
+    hours: "sla-labor-hours",
+    rate: "sla-rate",
+    fileCost: "sla-file",
+    margin: "sla-margin",
+    "r-resin": "sla-resin",
+    "r-amort": "sla-amort-cost",
+    "r-power": "sla-power-cost",
+    "r-consum": "sla-consumables",
+    "r-labor": "sla-labor",
+    "r-file": "sla-file-cost",
+    "r-cost": "sla-cost",
+    "r-margin": "sla-margin-cost",
+    "r-marginpct": "sla-margin-pct",
+    total: "sla-total",
+    "f-preset": "fdm-preset",
+    "f-weight": "fdm-weight",
+    "f-pricePerG": "fdm-price",
+    "f-spoolPrice": "fdm-spool-price",
+    "f-spoolWeight": "fdm-spool-weight",
+    "f-waste": "fdm-waste",
+    "f-printHours": "fdm-print-hours",
+    "f-power": "fdm-power",
+    "f-kwhPrice": "fdm-kwh",
+    "f-amortPerHour": "fdm-amort-hour",
+    "f-hours": "fdm-labor-hours",
+    "f-rate": "fdm-rate",
+    "f-fileCost": "fdm-file",
+    "f-margin": "fdm-margin",
+    "fr-mat": "fdm-material",
+    "fr-power": "fdm-power-cost",
+    "fr-amort": "fdm-amort-cost",
+    "fr-labor": "fdm-labor",
+    "fr-file": "fdm-file-cost",
+    "fr-cost": "fdm-cost",
+    "fr-margin": "fdm-margin-cost",
+    "fr-marginpct": "fdm-margin-pct",
+    "f-total": "fdm-total",
+    reportView: "report",
+    reportCost: "report-cost",
+    reportPrice: "report-price",
+    reportProfit: "report-profit",
+    clientTotal: "client-total",
+    friendsTotal: "friends-total"
+  };
+  Object.keys(TEST_IDS).forEach(function(id){
+    var node = document.getElementById(id);
+    if (node) node.setAttribute("data-testid", TEST_IDS[id]);
+  });
+  document.querySelectorAll(".tab[data-tab]").forEach(function(tab){
+    tab.setAttribute("data-testid", "tab-" + tab.getAttribute("data-tab"));
+  });
+  document.getElementById("tab-sla").setAttribute("data-testid", "panel-sla");
+  document.getElementById("tab-fdm").setAttribute("data-testid", "panel-fdm");
+  document.querySelectorAll("[data-wash]").forEach(function(button){
+    button.setAttribute("data-testid", "sla-wash-" + button.getAttribute("data-wash"));
+  });
+  document.querySelectorAll("[data-report]").forEach(function(button){
+    button.setAttribute("data-testid", "report-" + button.getAttribute("data-report"));
+  });
+
+  fillPresetSelect("sla-preset", SLA_PRESETS);
+  fillPresetSelect("f-preset", FDM_PRESETS);
+
+  // Пресеты подставляют цену.
+  el("sla-preset").addEventListener("change", function(){
+    var p = SLA_PRESETS[parseInt(this.value,10)];
+    if (p && p.value != null){ el("pricePerMl").value = p.value; el("bottlePrice").value=""; el("bottleVolume").value=""; recalcAndStore(); }
+  });
+  el("f-preset").addEventListener("change", function(){
+    var p = FDM_PRESETS[parseInt(this.value,10)];
+    if (p && p.value != null){ el("f-pricePerG").value = p.value; el("f-spoolPrice").value=""; el("f-spoolWeight").value=""; recalcAndStore(); }
+  });
+
+  // Вкладки SLA/FDM.
+  document.querySelectorAll(".tab").forEach(function(t){
+    t.addEventListener("click", function(){ setTab(t.getAttribute("data-tab")); recalcAndStore(); });
+  });
+  // Переключатель промывки.
+  document.querySelectorAll(".seg-btn").forEach(function(b){
+    b.addEventListener("click", function(){ washMode = b.getAttribute("data-wash"); applyWashMode(); recalcAndStore(); });
+  });
+
+  // Слушатели полей.
+  slaIds.forEach(function(id){ el(id).addEventListener("input", recalcAndStore); });
+  fdmIds.forEach(function(id){ el(id).addEventListener("input", recalcAndStore); });
+  el("figName").addEventListener("input", recalcAndStore);
+  el("projectName").addEventListener("input", scheduleSave);
+
+  // Кнопки.
+  el("newProject").addEventListener("click", newProject);
+  el("newFigure").addEventListener("click", newFigure);
+  el("deleteProject").addEventListener("click", function(){ if (current) removeProject(current.id); });
+  el("showReport").addEventListener("click", showReport);
+
+  // ================== Массовое изменение ==================
+  // Параметры, которые имеет смысл менять массово.
+  // key — поле в data фигурки; label — название для пользователя; types — к каким типам применять.
+  var BULK_PARAMS = [
+    { value: "margin", label: "Наценка, %", keys: { sla: "margin", fdm: "f-margin" } },
+    { value: "waste",  label: "Запас, %",   keys: { sla: "waste",  fdm: "f-waste" } },
+    { value: "rate",   label: "Ставка за час, ₽/ч", keys: { sla: "rate", fdm: "rate" } },
+  ];
+
+  function fillBulkSelect(){
+    var s = el("bulkParam");
+    s.innerHTML = "";
+    BULK_PARAMS.forEach(function(p){
+      var o = document.createElement("option");
+      o.value = p.value;
+      o.textContent = p.label;
+      s.appendChild(o);
+    });
+  }
+
+  function openBulkModal(){
+    if (!current || !current.figures.length) return;
+    fillBulkSelect();
+    el("bulkValue").value = "";
+    el("bulkModal").classList.remove("hidden");
+    el("bulkValue").focus();
+  }
+  function closeBulkModal(){ el("bulkModal").classList.add("hidden"); }
+
+  function applyBulk(){
+    var paramValue = el("bulkParam").value;
+    var param = BULK_PARAMS.find(function(p){ return p.value === paramValue; });
+    var raw = el("bulkValue").value.trim().replace(",",".");
+    var val = parseFloat(raw);
+    if (!param || !isFinite(val) || val < 0) {
+      el("bulkValue").focus();
       return;
     }
+    var valStr = String(val);
+    var changed = 0;
+    current.figures.forEach(function(f){
+      var key = param.keys[f.type];
+      if (!key) return;
+      f.data[key] = valStr;
+      f.result = computeFigure(f);
+      changed++;
+    });
+    closeBulkModal();
+    if (!changed) return;
+    // Перерисовать список фигурок и, если открытая фигурка затронута, обновить форму.
+    renderFigureList();
+    if (currentFigureIdx >= 0) {
+      var fig = current.figures[currentFigureIdx];
+      var key = param.keys[fig.type];
+      if (key) {
+        // Обновляем поле прямо в форме без полного перезаполнения.
+        if (el(key)) el(key).value = valStr;
+        if (fig.type === "fdm") renderFdm(); else renderSla();
+      }
+    }
+    scheduleSave();
+  }
 
-    error.hidden = true;
-    const materialCost = weight * prices[material];
-    const machineCost = hours * 25;
-    const postCost = (materialCost + machineCost) * post / 100;
-    const unitCost = materialCost + machineCost + postCost;
-    const subtotal = unitCost * quantity;
-    const marginCost = subtotal * margin / 100;
-    const total = subtotal + marginCost;
+  el("bulkEditBtn").addEventListener("click", openBulkModal);
+  el("bulkClose").addEventListener("click", closeBulkModal);
+  el("bulkCancel").addEventListener("click", closeBulkModal);
+  el("bulkApply").addEventListener("click", applyBulk);
+  // Закрытие по клику на оверлей.
+  el("bulkModal").addEventListener("click", function(e){ if (e.target === this) closeBulkModal(); });
+  // Применение по Enter.
+  el("bulkValue").addEventListener("keydown", function(e){ if (e.key === "Enter") applyBulk(); if (e.key === "Escape") closeBulkModal(); });
 
-    field("material-cost").textContent = money(materialCost);
-    field("machine-cost").textContent = money(machineCost);
-    field("post-cost").textContent = money(postCost);
-    field("margin-cost").textContent = money(marginCost);
-    field("total").textContent = money(total);
+  // Переключатель режима отчёта (для себя / для клиента).
+  document.querySelectorAll("[data-report]").forEach(function(b){
+    b.addEventListener("click", function(){ reportMode = b.getAttribute("data-report"); applyReportMode(); });
   });
+
+  // Копирование сметы в буфер (клиентская и «для своих»).
+  function copyReport(btn, mode){
+    var text = reportText(mode);
+    function done(){ var old = btn.textContent; btn.textContent = "Скопировано"; setTimeout(function(){ btn.textContent = old; }, 1500); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function(){ fallbackCopy(text); done(); });
+    } else { fallbackCopy(text); done(); }
+  }
+  el("copyClient").addEventListener("click", function(){ copyReport(this, "client"); });
+  el("copyFriends").addEventListener("click", function(){ copyReport(this, "friends"); });
+
+  // Загрузка списка и первого проекта.
+  loadProjectsList().then(function(){
+    if (projects.length) openProject(projects[0].id);
+    else showPlaceholder();
+  }).catch(function(e){
+    console.error(e);
+    showPlaceholder();
+  });
+}
+
+init();
 </script>
+
 </body>
 </html>
