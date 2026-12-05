@@ -66,6 +66,10 @@ context), then CPU, then reports `too_big`.
 | `too_big` | does not fit VRAM or RAM at the minimum context |
 | `error` | GGUF metadata could not be read |
 
+<a href="assets/diagrams/en/04-components.png"><img src="assets/diagrams/en/04-components.png" alt="Component view" width="100%"></a>
+
+*Component view: scanner, fit and preflight inside the control service. [Editable source](DIAGRAMS.md)*
+
 A `too_big` model is not added to llama-swap. It still appears in the inventory
 and in the control dashboard.
 
@@ -78,6 +82,10 @@ uses stable values such as `fits_vram`, `fits_ram_only`, `forced_cpu`,
 `insufficient_memory` and `no_accelerator`.
 
 ## Preflight
+
+<a href="assets/diagrams/en/12-use-cases.png"><img src="assets/diagrams/en/12-use-cases.png" alt="Use cases" width="100%"></a>
+
+*Use cases around models, preflight and verification. [Editable source](DIAGRAMS.md)*
 
 Check one model without loading it:
 

@@ -38,6 +38,10 @@ and do not need the monitoring profile.
 Grafana stays useful as an optional deep-dive; it is not required for the
 dashboard.
 
+<a href="assets/diagrams/en/15-sequence-dashboard.png"><img src="assets/diagrams/en/15-sequence-dashboard.png" alt="Dashboard read path" width="100%"></a>
+
+*Dashboard read path: the browser stays on the control origin. [Editable source](DIAGRAMS.md)*
+
 ## What is collected
 
 | Source | Metrics |
@@ -96,6 +100,10 @@ survives a stop, so a late timeout cannot overwrite the next deployment.
 | `failed` | the last load/request failed; `last_error` has the reason |
 | `unavailable` | the engine is down or the model verdict is `too_big`/`error` |
 
+<a href="assets/diagrams/en/16-state-machine.png"><img src="assets/diagrams/en/16-state-machine.png" alt="Lifecycle state machine" width="100%"></a>
+
+*Observed lifecycle states and transitions. [Editable source](DIAGRAMS.md)*
+
 `GET /state` returns the current states, `state_since` and `last_error`:
 
 ```json
@@ -138,6 +146,10 @@ Dynamic state is not written into the generated llama-swap config:
 status. Rewriting the config on every state change would make llama-swap reload
 and could disturb a running model, so agents should read `/state` or the control
 metrics.
+
+<a href="assets/diagrams/en/18-timing.png"><img src="assets/diagrams/en/18-timing.png" alt="Hot, warm and TTL timing" width="100%"></a>
+
+*Hot, warm and TTL timing (hot_window = 300 s, TTL = 3600 s). [Editable source](DIAGRAMS.md)*
 
 ## Dashboards
 

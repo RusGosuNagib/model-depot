@@ -65,6 +65,10 @@ flags:                  # дополнительные флаги llama-server, 
 | `too_big` | не влезает ни в VRAM, ни в RAM на минимальном контексте |
 | `error` | не удалось прочитать метаданные GGUF |
 
+<a href="assets/diagrams/ru/04-components.png"><img src="assets/diagrams/ru/04-components.png" alt="Компоненты" width="100%"></a>
+
+*Компоненты: сканер, fit и preflight внутри control. [Editable source](DIAGRAMS.ru.md)*
+
 Модель `too_big` не добавляется в llama-swap. Она остаётся в инвентаре и в
 control-дашборде.
 
@@ -77,6 +81,10 @@ control-дашборде.
 `fits_ram_only`, `forced_cpu`, `insufficient_memory`, `no_accelerator`.
 
 ## Preflight
+
+<a href="assets/diagrams/ru/12-use-cases.png"><img src="assets/diagrams/ru/12-use-cases.png" alt="Прецеденты" width="100%"></a>
+
+*Прецеденты вокруг моделей, preflight и проверки. [Editable source](DIAGRAMS.ru.md)*
 
 Проверить одну модель, не загружая её:
 

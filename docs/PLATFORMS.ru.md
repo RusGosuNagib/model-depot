@@ -37,6 +37,10 @@ config/data/state.json состояние жизненного цикла и п�
 
 Приоритет: `overrides.yaml` > `.env` > `defaults.yaml` > встроенные значения.
 
+<a href="assets/diagrams/ru/02-containers.png"><img src="assets/diagrams/ru/02-containers.png" alt="Контейнеры" width="100%"></a>
+
+*Контейнеры: control, движок и общие монтирования. [Editable source](DIAGRAMS.ru.md)*
+
 ## Windows 11 + NVIDIA
 
 - `bootstrap.ps1` ставит WSL2 и Docker Desktop, если их нет.

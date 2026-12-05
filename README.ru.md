@@ -24,6 +24,10 @@
                  Prometheus ── Grafana ── Loki ── Alloy
 ```
 
+<a href="docs/assets/diagrams/ru/01-context.png"><img src="docs/assets/diagrams/ru/01-context.png" alt="Контекст системы" width="100%"></a>
+
+*Контекст системы. [Editable source](docs/DIAGRAMS.ru.md).*
+
 ## Что это делает
 
 - **Жизненный цикл по требованию.** Запрос к модели запускает её
@@ -44,6 +48,12 @@
   llama-swap необязательны. Графикам и логам нужен профиль monitoring.
 - **Наблюдаемость.** Prometheus, Grafana, Loki и Alloy в отдельном
   compose-профиле; per-model метрики llama.cpp через `/upstream`.
+
+### Жизненный цикл запроса
+
+<a href="docs/assets/diagrams/ru/14-sequence-cold-start.png"><img src="docs/assets/diagrams/ru/14-sequence-cold-start.png" alt="Холодный старт и переключение" width="100%"></a>
+
+*Холодный старт и переключение модели. [Editable source](docs/DIAGRAMS.ru.md).*
 
 ## Скриншоты
 
@@ -147,6 +157,10 @@ Windows (`platforms/windows/server.ps1`) и Linux
 Для доступа по LAN предназначены только API и control. У `9095` нет
 авторизации, поэтому никогда не выставляй его в интернет.
 
+<a href="docs/assets/diagrams/ru/02-containers.png"><img src="docs/assets/diagrams/ru/02-containers.png" alt="Контейнеры" width="100%"></a>
+
+*Контейнеры: процессы, смонтированное состояние и опциональный профиль мониторинга. [Editable source](docs/DIAGRAMS.ru.md).*
+
 ## Дашборд
 
 `http://host:9095/` — это операторский интерфейс. Все ссылки остаются на
@@ -173,6 +187,10 @@ Prometheus или Loki недоступен.
 Действия с движком и playground работают без отдельной авторизации и
 используют API-ключ самого control. Держи `9095` только в LAN или VPN, как и
 остальную поверхность control.
+
+<a href="docs/assets/diagrams/ru/15-sequence-dashboard.png"><img src="docs/assets/diagrams/ru/15-sequence-dashboard.png" alt="Чтение дашборда" width="100%"></a>
+
+*Чтение дашборда: браузер общается только с origin control. [Editable source](docs/DIAGRAMS.ru.md).*
 
 ## Health и readiness
 
@@ -204,6 +222,10 @@ llama-swap запускает модель; `hot` после запроса ил
 загрузки; `unavailable`, когда движок недоступен или модель не влезает. То же
 состояние есть в `/inventory`, control-дашборде, `llm_model_state` и таймлайне
 Grafana.
+
+<a href="docs/assets/diagrams/ru/16-state-machine.png"><img src="docs/assets/diagrams/ru/16-state-machine.png" alt="Конечный автомат жизненного цикла" width="100%"></a>
+
+*Наблюдаемый конечный автомат жизненного цикла. [Editable source](docs/DIAGRAMS.ru.md).*
 
 ## Добавление модели
 

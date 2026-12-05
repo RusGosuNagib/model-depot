@@ -32,6 +32,10 @@
 - `ttl` controls how long a model stays warm. A longer TTL avoids repeated cold
   starts.
 
+<a href="assets/diagrams/en/14-sequence-cold-start.png"><img src="assets/diagrams/en/14-sequence-cold-start.png" alt="Cold start and swap" width="100%"></a>
+
+*Cold start and swap sequence. [Editable source](DIAGRAMS.md)*
+
 ## Tool calling does not work
 
 - Add `tools: true` to the model's `overrides.yaml` so `--jinja` is passed.
@@ -126,6 +130,10 @@ and run `preflight <id>` for suggestions.
 
 State is persisted in `config/data/state.json`. Delete it only when you want to
 discard the retained `last_error` history.
+
+<a href="assets/diagrams/en/16-state-machine.png"><img src="assets/diagrams/en/16-state-machine.png" alt="Lifecycle state machine" width="100%"></a>
+
+*Lifecycle states and transitions behind `/state`. [Editable source](DIAGRAMS.md)*
 
 ## Wrong port: API, control or Loki
 

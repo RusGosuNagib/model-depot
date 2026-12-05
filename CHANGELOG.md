@@ -21,6 +21,9 @@ match the version.
   a communication view, a timing diagram and a runtime interaction overview.
 - Ten key diagrams are also committed as PNG previews under
   `docs/assets/diagrams/`, with the Mermaid source kept in collapsible blocks.
+- The previews are embedded in `README.md`, `docs/PLATFORMS.md`,
+  `docs/MONITORING.md`, `docs/TROUBLESHOOTING.md`, `docs/ADDING-A-MODEL.md`,
+  `docs/INSTALL.md` and `AGENTS.md` next to the flows they describe.
 
 ## [0.1.5] - 2026-12-05
 
