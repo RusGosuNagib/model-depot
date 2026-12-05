@@ -23,6 +23,15 @@ match the version.
 - Host CPU and memory panels now accept the current windows_exporter names
   `windows_cpu_time_seconds_total` and `windows_memory_physical_total_bytes`.
 
+## [0.1.4] - 2026-12-05
+
+### Changed
+
+- The 3D-print eval is now a project calculator based on the real tool: SLA and
+  FDM modes, presets, bottle/spool helpers, cost breakdown, reports, bulk edit
+  and `localStorage` persistence.
+- Replaced the acceptance suite and reference fixture to match the new spec.
+
 ## [0.1.3] - 2026-12-05
 
 ### Changed

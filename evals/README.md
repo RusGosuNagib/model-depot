@@ -8,6 +8,17 @@ the page; a hidden Playwright suite checks the result.
 
 This is a benchmark harness, not part of the control service.
 
+## Current spec
+
+`specs/3d-print-quote/SPEC.md` builds a small project calculator, not a single
+form: projects and figures, SLA and FDM modes, material presets, bottle/spool
+price helpers, full cost breakdown, project reports and a bulk margin edit.
+Projects persist in `localStorage`, so the page still runs from `file://` with
+no server and no network.
+
+`evals/fixtures/reference` is a known-good implementation of the same spec. It
+is used only to smoke-test the harness; models never receive it.
+
 ## Requirements
 
 - Node.js 20+.
