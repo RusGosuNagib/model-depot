@@ -16,6 +16,8 @@ match the version.
 
 - `/api/charts` and `/api/explore/prom` omit `NaN` and infinite samples instead
   of emitting invalid JSON that the browser cannot parse.
+- The playground persists its messages and settings in the browser, so moving
+  to another dashboard section no longer clears the conversation.
 
 ## [0.1.1] - 2026-12-05
 
