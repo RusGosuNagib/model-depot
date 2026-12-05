@@ -127,10 +127,11 @@ CHART_PANELS = [
                 "node_exporter",
             ),
             (
-                '100 - (avg by (instance) (rate(windows_cpu_time_total{mode="idle"}[5m])) * 100)',
+                '100 - (avg by (instance) (rate({__name__=~"windows_cpu_time(_seconds)?_total",mode="idle"}[5m])) * 100)',
                 "windows_exporter",
             ),
         ],
+        "hint": "No host exporter target. Install windows_exporter or node_exporter and check the Prometheus 'host' target.",
     },
     {
         "id": "host_memory",
@@ -142,10 +143,12 @@ CHART_PANELS = [
                 "node_exporter",
             ),
             (
-                "100 * (1 - (windows_memory_available_bytes / windows_cs_physical_memory_bytes))",
+                "100 * (1 - (windows_memory_available_bytes / "
+                "(windows_memory_physical_total_bytes or windows_cs_physical_memory_bytes)))",
                 "windows_exporter",
             ),
         ],
+        "hint": "No host exporter target. Install windows_exporter or node_exporter and check the Prometheus 'host' target.",
     },
     {
         "id": "container_cpu",
@@ -157,6 +160,7 @@ CHART_PANELS = [
                 None,
             )
         ],
+        "hint": "cAdvisor is not running. Start the cadvisor profile or set CONTAINER_METRICS=cadvisor (Linux).",
     },
     {
         "id": "container_memory",
@@ -168,6 +172,7 @@ CHART_PANELS = [
                 None,
             )
         ],
+        "hint": "cAdvisor is not running. Start the cadvisor profile or set CONTAINER_METRICS=cadvisor (Linux).",
     },
     {
         "id": "container_rx",
@@ -179,6 +184,7 @@ CHART_PANELS = [
                 None,
             )
         ],
+        "hint": "cAdvisor is not running. Start the cadvisor profile or set CONTAINER_METRICS=cadvisor (Linux).",
     },
     {
         "id": "container_tx",
@@ -189,6 +195,22 @@ CHART_PANELS = [
                 'sum by (name) (rate(container_network_transmit_bytes_total{name!=""}[5m]))',
                 None,
             )
+        ],
+        "hint": "cAdvisor is not running. Start the cadvisor profile or set CONTAINER_METRICS=cadvisor (Linux).",
+    },
+    {
+        "id": "engine_cpu",
+        "title": "llama-swap CPU",
+        "unit": "percent",
+        "queries": [("avg(llamaswap_cpu_util_percent)", "average")],
+    },
+    {
+        "id": "engine_memory",
+        "title": "llama-swap memory",
+        "unit": "bytes",
+        "queries": [
+            ("llamaswap_memory_used_bytes", "used"),
+            ("llamaswap_memory_total_bytes", "total"),
         ],
     },
 ]
@@ -1264,6 +1286,7 @@ class AppState:
                     "id": panel["id"],
                     "title": panel["title"],
                     "unit": panel["unit"],
+                    "hint": panel.get("hint") or "",
                     "series": series,
                 }
             )

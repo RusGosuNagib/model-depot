@@ -428,7 +428,9 @@
   function chart(host, panelData) {
     const series = (panelData.series || []).filter((item) => item.points && item.points.length);
     if (!series.length) {
-      host.replaceChildren(el("div", { class: "empty", text: "No data in this range." }));
+      host.replaceChildren(
+        el("div", { class: "empty", text: panelData.hint || "No data in this range." }),
+      );
       return;
     }
     const NS = "http://www.w3.org/2000/svg";
@@ -451,7 +453,9 @@
       }
     }
     if (!Number.isFinite(xMin) || !Number.isFinite(yMin)) {
-      host.replaceChildren(el("div", { class: "empty", text: "No data in this range." }));
+      host.replaceChildren(
+        el("div", { class: "empty", text: panelData.hint || "No data in this range." }),
+      );
       return;
     }
     if (yMin > 0) yMin = 0;

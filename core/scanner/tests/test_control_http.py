@@ -463,6 +463,7 @@ class ControlHttpTests(unittest.TestCase):
         self.assertEqual(payload["range"], "15m")
         self.assertEqual(payload["step"], 15)
         decode = next(panel for panel in payload["panels"] if panel["id"] == "decode")
+        self.assertIn("hint", decode)
         self.assertEqual(decode["series"][0]["label"], "ready-model")
         points = decode["series"][0]["points"]
         self.assertEqual(len(points), 1)

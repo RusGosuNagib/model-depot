@@ -10,6 +10,19 @@ Every pull request bumps `VERSION` and adds a new section here and in
 `CHANGELOG.ru.md`. The version test and CI fail when the latest section does not
 match the version.
 
+## [0.1.5] - 2026-12-05
+
+### Added
+
+- Dashboard panels for the llama-swap container CPU and memory, available
+  without the cAdvisor profile.
+- Actionable empty-state hints for host and cAdvisor panels.
+
+### Fixed
+
+- Host CPU and memory panels now accept the current windows_exporter names
+  `windows_cpu_time_seconds_total` and `windows_memory_physical_total_bytes`.
+
 ## [0.1.3] - 2026-12-05
 
 ### Changed
