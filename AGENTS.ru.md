@@ -183,6 +183,10 @@ node --check evals/acceptance/3d-print-quote.mjs
   проверку выгрузки. Строже: `-Swaps 10` (Windows), `SWAPS=10 ... verify`
   (Linux).
 
+<a href="docs/assets/diagrams/ru/19-interaction-overview.png"><img src="docs/assets/diagrams/ru/19-interaction-overview.png" alt="Обзор взаимодействий runtime" width="100%"></a>
+
+*Циклы runtime: старт, скан, состояние и HTTP. [Editable source](docs/DIAGRAMS.ru.md)*
+
 ## Логи и capture
 
 - Логи control — по одному JSON-объекту на строку. `Authorization`, `api_key`,

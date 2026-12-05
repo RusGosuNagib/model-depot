@@ -37,6 +37,10 @@ config/data/state.json lifecycle state and last errors (gitignored)
 
 Precedence: `overrides.yaml` > `.env` > `defaults.yaml` > built-in defaults.
 
+<a href="assets/diagrams/en/02-containers.png"><img src="assets/diagrams/en/02-containers.png" alt="Container view" width="100%"></a>
+
+*Container view: the control, the engine and the shared mounts. [Editable source](DIAGRAMS.md)*
+
 ## Windows 11 + NVIDIA
 
 - `bootstrap.ps1` installs WSL2 and Docker Desktop if missing.

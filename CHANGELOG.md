@@ -10,6 +10,14 @@ Every pull request bumps `VERSION` and adds a new section here and in
 `CHANGELOG.ru.md`. The version test and CI fail when the latest section does not
 match the version.
 
+## [0.1.7] - 2026-12-05
+
+### Changed
+
+- Architecture diagram previews are embedded in `README.md`, `docs/PLATFORMS.md`,
+  `docs/MONITORING.md`, `docs/TROUBLESHOOTING.md`, `docs/ADDING-A-MODEL.md`,
+  `docs/INSTALL.md` and `AGENTS.md` next to the flows they describe.
+
 ## [0.1.6] - 2026-12-05
 
 ### Added

@@ -23,6 +23,10 @@ GGUF files automatically, and exposes metrics and a dashboard.
                  Prometheus ── Grafana ── Loki ── Alloy
 ```
 
+<a href="docs/assets/diagrams/en/01-context.png"><img src="docs/assets/diagrams/en/01-context.png" alt="System context" width="100%"></a>
+
+*System context. [Editable source](docs/DIAGRAMS.md).*
+
 ## What it does
 
 - **On-demand lifecycle.** A request for a model starts its `llama-server`;
@@ -42,6 +46,12 @@ GGUF files automatically, and exposes metrics and a dashboard.
   llama-swap UI are optional. Graphs and logs need the monitoring profile.
 - **Observability.** Prometheus, Grafana, Loki and Alloy under an optional
   compose profile; per-model llama.cpp metrics through `/upstream`.
+
+### Request lifecycle
+
+<a href="docs/assets/diagrams/en/14-sequence-cold-start.png"><img src="docs/assets/diagrams/en/14-sequence-cold-start.png" alt="Cold start and swap" width="100%"></a>
+
+*Cold start and swap. [Editable source](docs/DIAGRAMS.md).*
 
 ## Screenshots
 
@@ -146,6 +156,10 @@ See [`evals/README.md`](evals/README.md).
 Only the API and control ports are meant for LAN access. `9095` has no
 authentication, so never expose it to the internet.
 
+<a href="docs/assets/diagrams/en/02-containers.png"><img src="docs/assets/diagrams/en/02-containers.png" alt="Container view" width="100%"></a>
+
+*Container view: processes, mounted state and the optional monitoring profile. [Editable source](docs/DIAGRAMS.md).*
+
 ## Dashboard
 
 `http://host:9095/` is the operator view. All links stay on the control origin:
@@ -171,6 +185,10 @@ sections say that Prometheus or Loki is unavailable.
 The engine actions and the playground are unauthenticated and run with the
 control service's API key. Keep `9095` on the LAN or VPN only, as for the rest
 of the control surface.
+
+<a href="docs/assets/diagrams/en/15-sequence-dashboard.png"><img src="docs/assets/diagrams/en/15-sequence-dashboard.png" alt="Dashboard read path" width="100%"></a>
+
+*Dashboard read path: the browser talks only to the control origin. [Editable source](docs/DIAGRAMS.md).*
 
 ## Health and readiness
 
@@ -202,6 +220,10 @@ starts a model, `hot` after a request or while it is newly ready, `warm` after
 unloaded it, `failed` after a failed load, and `unavailable` when the engine is
 down or the model does not fit. The same state is in `/inventory`, the control
 dashboard, `llm_model_state`, and the Grafana state timeline.
+
+<a href="docs/assets/diagrams/en/16-state-machine.png"><img src="docs/assets/diagrams/en/16-state-machine.png" alt="Lifecycle state machine" width="100%"></a>
+
+*Observed lifecycle state machine. [Editable source](docs/DIAGRAMS.md).*
 
 ## Adding a model
 

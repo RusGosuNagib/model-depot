@@ -173,6 +173,10 @@ context: 16384
 .\platforms\windows\server.ps1 verify
 ```
 
+<a href="assets/diagrams/ru/12-use-cases.png"><img src="assets/diagrams/ru/12-use-cases.png" alt="Прецеденты" width="100%"></a>
+
+*Прецеденты: doctor, preflight, refresh и verify. [Editable source](DIAGRAMS.ru.md)*
+
 Для более строгой проверки:
 
 ```powershell
