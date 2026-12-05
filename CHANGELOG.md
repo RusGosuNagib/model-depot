@@ -10,6 +10,15 @@ Every pull request bumps `VERSION` and adds a new section here and in
 `CHANGELOG.ru.md`. The version test and CI fail when the latest section does not
 match the version.
 
+## [0.1.2] - 2026-12-05
+
+### Fixed
+
+- `/api/charts` and `/api/explore/prom` omit `NaN` and infinite samples instead
+  of emitting invalid JSON that the browser cannot parse.
+- The playground persists its messages and settings in the browser, so moving
+  to another dashboard section no longer clears the conversation.
+
 ## [0.1.1] - 2026-12-05
 
 ### Changed

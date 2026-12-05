@@ -58,14 +58,18 @@
   async function api(path) {
     const response = await fetch(path, { headers: { Accept: "application/json" }, cache: "no-store" });
     let body = null;
+    let parseFailed = false;
     try {
       body = await response.json();
     } catch (_) {
-      body = null;
+      parseFailed = true;
     }
     if (!response.ok) {
       const code = body && (body.code || body.error);
       throw new Error(code ? `${path}: ${code}` : `${path}: HTTP ${response.status}`);
+    }
+    if (parseFailed) {
+      throw new Error(`${path}: invalid JSON response`);
     }
     return body;
   }
@@ -502,6 +506,7 @@
         api(`/api/charts?range=${encodeURIComponent(chartRange)}`),
         api(`/api/state_timeline?range=${encodeURIComponent(chartRange)}`),
       ]);
+      if (!data) throw new Error("/api/charts returned an empty response");
       updateEngine(data.engine_reachable);
       const buttons = ["15m", "1h", "6h", "24h"].map((range) =>
         el("button", {
@@ -1017,9 +1022,68 @@
     }
   }
 
-  const chatMessages = [];
-  let chatModel = "";
+  const CHAT_STORAGE_KEY = "model-depot.chat.v1";
+
+  function loadChatState() {
+    const fallback = { messages: [], model: "", system: "", temperature: 0.7, maxTokens: 512 };
+    try {
+      const raw = localStorage.getItem(CHAT_STORAGE_KEY);
+      if (!raw) return fallback;
+      const data = JSON.parse(raw);
+      return {
+        messages: Array.isArray(data.messages)
+          ? data.messages
+              .filter(
+                (message) =>
+                  message &&
+                  (message.role === "user" || message.role === "assistant") &&
+                  typeof message.content === "string",
+              )
+              .slice(-100)
+          : [],
+        model: typeof data.model === "string" ? data.model : "",
+        system: typeof data.system === "string" ? data.system : "",
+        temperature: Number.isFinite(data.temperature) ? data.temperature : 0.7,
+        maxTokens: Number.isFinite(data.maxTokens) ? data.maxTokens : 512,
+      };
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  const chatState = loadChatState();
+  const chatMessages = chatState.messages;
+  let chatModel = chatState.model;
   let chatBusy = false;
+  let lastChatSave = 0;
+
+  function saveChat() {
+    const modelSelect = document.getElementById("chat-model");
+    const systemInput = document.getElementById("chat-system");
+    const temperatureInput = document.getElementById("chat-temperature");
+    const maxTokensInput = document.getElementById("chat-max-tokens");
+    if (modelSelect) chatState.model = modelSelect.value;
+    if (systemInput) chatState.system = systemInput.value;
+    if (temperatureInput) chatState.temperature = Number(temperatureInput.value) || 0.7;
+    if (maxTokensInput) chatState.maxTokens = Number(maxTokensInput.value) || 512;
+    chatState.messages = chatMessages.slice(-100);
+    try {
+      localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(chatState));
+    } catch (_) {
+      // Storage can be unavailable in private mode; the chat still works in memory.
+    }
+  }
+
+  function scheduleChatSave() {
+    const now = Date.now();
+    if (now - lastChatSave > 400) {
+      lastChatSave = now;
+      saveChat();
+    }
+  }
+
+  window.addEventListener("pagehide", saveChat);
+  window.addEventListener("beforeunload", saveChat);
 
   function chatBubble(message) {
     return el("div", { class: `msg ${message.role}` }, message.content || "…");
@@ -1048,6 +1112,12 @@
     chatBusy = true;
     input.value = "";
     const system = systemInput ? systemInput.value.trim() : "";
+    const temperature = Number(document.getElementById("chat-temperature")?.value || 0.7);
+    const maxTokens = Number(document.getElementById("chat-max-tokens")?.value || 512);
+    chatState.model = chatModel;
+    chatState.system = system;
+    chatState.temperature = temperature;
+    chatState.maxTokens = maxTokens;
     chatMessages.push({ role: "user", content: text });
     const requestMessages = (system ? [{ role: "system", content: system }] : []).concat(
       chatMessages.map((message) => ({ role: message.role, content: message.content })),
@@ -1055,8 +1125,7 @@
     const assistant = { role: "assistant", content: "" };
     chatMessages.push(assistant);
     renderChatLog();
-    const temperature = Number(document.getElementById("chat-temperature")?.value || 0.7);
-    const maxTokens = Number(document.getElementById("chat-max-tokens")?.value || 512);
+    saveChat();
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
@@ -1110,6 +1179,7 @@
           if (delta && delta.content) {
             assistant.content += delta.content;
             renderChatLog();
+            scheduleChatSave();
           }
         }
       }
@@ -1119,6 +1189,7 @@
     } finally {
       chatBusy = false;
       renderChatLog();
+      saveChat();
     }
   }
 
@@ -1140,7 +1211,14 @@
       }
       const modelSelect = el(
         "select",
-        { id: "chat-model" },
+        {
+          id: "chat-model",
+          onchange: () => {
+            chatModel = modelSelect.value;
+            chatState.model = chatModel;
+            saveChat();
+          },
+        },
         models.map((model) =>
           el("option", {
             value: model.id,
@@ -1149,16 +1227,60 @@
           }),
         ),
       );
+      const systemInput = el("textarea", {
+        id: "chat-system",
+        rows: "4",
+        placeholder: "Optional",
+        oninput: () => {
+          chatState.system = systemInput.value;
+          scheduleChatSave();
+        },
+      });
+      systemInput.value = chatState.system;
+      const temperatureInput = el("input", {
+        id: "chat-temperature",
+        type: "number",
+        min: "0",
+        max: "2",
+        step: "0.1",
+        value: String(chatState.temperature),
+        oninput: () => {
+          chatState.temperature = Number(temperatureInput.value) || 0.7;
+          scheduleChatSave();
+        },
+      });
+      const maxTokensInput = el("input", {
+        id: "chat-max-tokens",
+        type: "number",
+        min: "1",
+        max: "32768",
+        step: "1",
+        value: String(chatState.maxTokens),
+        oninput: () => {
+          chatState.maxTokens = Number(maxTokensInput.value) || 512;
+          scheduleChatSave();
+        },
+      });
       const settings = el(
         "aside",
         { class: "panel playground-settings" },
         el("h2", { text: "Request" }),
         el("label", { class: "field" }, el("span", { text: "Model" }), modelSelect),
-        el("label", { class: "field" }, el("span", { text: "System prompt" }), el("textarea", { id: "chat-system", rows: "4", placeholder: "Optional" })),
-        el("label", { class: "field" }, el("span", { text: "Temperature" }), el("input", { id: "chat-temperature", type: "number", min: "0", max: "2", step: "0.1", value: "0.7" })),
-        el("label", { class: "field" }, el("span", { text: "Max tokens" }), el("input", { id: "chat-max-tokens", type: "number", min: "1", max: "32768", step: "1", value: "512" })),
-        el("button", { text: "New chat", onclick: () => { chatMessages.length = 0; renderChatLog(); } }),
-        el("p", { class: "muted small", text: "Text chat only. The request is proxied to llama-swap with the server API key; do not expose this port to the internet." }),
+        el("label", { class: "field" }, el("span", { text: "System prompt" }), systemInput),
+        el("label", { class: "field" }, el("span", { text: "Temperature" }), temperatureInput),
+        el("label", { class: "field" }, el("span", { text: "Max tokens" }), maxTokensInput),
+        el("button", {
+          text: "New chat",
+          onclick: () => {
+            chatMessages.length = 0;
+            renderChatLog();
+            saveChat();
+          },
+        }),
+        el("p", {
+          class: "muted small",
+          text: "Text chat only. History is stored in this browser. The request is proxied to llama-swap with the server API key; do not expose this port to the internet.",
+        }),
       );
       const chatLog = el("div", { id: "chat-log", class: "chat-log" });
       const input = el("textarea", {
