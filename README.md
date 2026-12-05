@@ -35,6 +35,10 @@ GGUF files automatically, and exposes metrics and a dashboard.
   machine's actual VRAM/RAM.
 - **One endpoint.** `http://host:8080/v1`, `/v1/models`, `/ui`, `/running`,
   `/metrics`.
+- **One dashboard.** Open `http://host:9095/` for overview, models, activity,
+  graphs, logs and diagnostics. Every section stays on the same origin;
+  Prometheus and Loki are read through the control service, so Grafana and the
+  llama-swap UI are optional. Graphs and logs need the monitoring profile.
 - **Observability.** Prometheus, Grafana, Loki and Alloy under an optional
   compose profile; per-model llama.cpp metrics through `/upstream`.
 
@@ -83,7 +87,8 @@ D:\llm\models\qwen3-14b\Qwen3-14B-Q4_K_M.gguf
 ```
 
 Run `.\platforms\windows\server.ps1 refresh`, or wait for the scanner. Check
-`http://localhost:8080/v1/models` and `http://localhost:8080/ui`.
+`http://localhost:8080/v1/models`, `http://localhost:8080/ui` and the unified
+dashboard at `http://localhost:9095/`.
 
 ## Quick start (Linux)
 
@@ -127,7 +132,7 @@ See [`evals/README.md`](evals/README.md).
 | Port | Service |
 | --- | --- |
 | 8080 | llama-swap: `/v1`, `/v1/models`, `/ui`, `/running` |
-| 9095 | control: health, readiness, state, inventory, metrics, preflight |
+| 9095 | control: dashboard, health, readiness, state, inventory, metrics, preflight |
 | 3000 | Grafana (monitoring profile) |
 | 9090 | Prometheus (monitoring profile) |
 | 3100 | Loki (monitoring profile) |
@@ -135,6 +140,32 @@ See [`evals/README.md`](evals/README.md).
 
 Only the API and control ports are meant for LAN access. `9095` has no
 authentication, so never expose it to the internet.
+
+## Dashboard
+
+`http://host:9095/` is the operator view. All links stay on the control origin:
+
+| Section | Content |
+| --- | --- |
+| `/` | engine status, loaded model, counts, tokens, latest requests |
+| `/models` | inventory, fit verdict, size, context, lifecycle state, last error |
+| `/activity` | requests and tokens per model, recent requests from Activity |
+| `/engine` | load/unload/pause/resume, profiles, hardware, engine logs |
+| `/graphs` | GPU, requests, decode speed, duration, host and container charts; state timeline |
+| `/explore` | arbitrary PromQL and LogQL range queries |
+| `/logs` | container logs from Loki |
+| `/playground` | streaming text chat with any runnable model |
+| `/diagnostics` | readiness checks, resources, captures, same-origin endpoints |
+
+`/metrics` remains the Prometheus scrape endpoint; the chart page is `/graphs`
+so the two do not collide. The control process queries `PROMETHEUS_URL` and
+`LOKI_URL` inside the compose network. When the `monitoring` profile is off,
+the models, activity and diagnostics sections still work and the graph and log
+sections say that Prometheus or Loki is unavailable.
+
+The engine actions and the playground are unauthenticated and run with the
+control service's API key. Keep `9095` on the LAN or VPN only, as for the rest
+of the control surface.
 
 ## Health and readiness
 
@@ -209,6 +240,14 @@ config/        defaults.yaml (committed), generated files (gitignored)
 docs/          platform matrix, model guide, troubleshooting
 ```
 
+## Versioning
+
+The current version is stored in [`VERSION`](VERSION); the history is in
+[`CHANGELOG.md`](CHANGELOG.md). Every pull request bumps the SemVer value and
+adds a matching section to both changelog languages. CI rejects a PR that does
+not move the version. There are no git tags or separate release workflow: the
+version file and the changelog section are the release record.
+
 ## Documentation languages
 
 Documentation is maintained in English and Russian. **An agent changing a guide
@@ -246,4 +285,5 @@ See [docs/BACKLOG.md](docs/BACKLOG.md) for the full design notes.
 - [docs/ADDING-A-MODEL.md](docs/ADDING-A-MODEL.md) — directory layout, overrides.
 - [docs/MONITORING.md](docs/MONITORING.md) — Prometheus, Grafana, Loki, per-model metrics.
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — OOM, slow loads, tools.
+- [CHANGELOG.md](CHANGELOG.md) — released versions and changes.
 - [AGENTS.md](AGENTS.md) — runbook for an agent operating the server.

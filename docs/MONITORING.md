@@ -12,8 +12,31 @@ cAdvisor is a separate `cadvisor` profile.
 | Prometheus | 9090 |
 | Grafana | 3000 |
 | Loki | 3100 |
-| control (inventory + Activity metrics) | 9095 |
+| control (dashboard, inventory + Activity metrics) | 9095 |
 | cAdvisor (optional) | 8081 |
+
+## Unified dashboard
+
+The control service serves the operator dashboard at `http://HOST:9095/`.
+Sections stay on the same origin: `/` (overview), `/models`, `/activity`,
+`/graphs`, `/logs` and `/diagnostics`. The browser never needs to open Grafana,
+Prometheus or the llama-swap UI.
+
+Charts are built from `PROMETHEUS_URL` (`http://prometheus:9090` by default) and
+logs from `LOKI_URL` (`http://loki:3100`). Both are internal compose addresses
+and are queried by the control process. With the `monitoring` profile off, the
+model, Activity and diagnostics sections keep working; `/graphs` and `/logs`
+report that their backend is unavailable. `/metrics` remains the Prometheus
+scrape endpoint, so the chart page uses `/graphs`.
+
+The graph page also renders the `llm_model_state` history as a state timeline
+and, when the `cadvisor` profile is active, per-container CPU, memory and
+network panels. `/explore` runs arbitrary PromQL and LogQL range queries
+through the same clients; `/engine` and `/playground` use llama-swap directly
+and do not need the monitoring profile.
+
+Grafana stays useful as an optional deep-dive; it is not required for the
+dashboard.
 
 ## What is collected
 

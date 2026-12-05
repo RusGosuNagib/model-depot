@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Model Depot</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">Model&nbsp;Depot</a>
+    <span id="engine-badge" class="badge unknown">engine unknown</span>
+    <span id="clock" class="muted"></span>
+  </header>
+
+  <nav class="nav" aria-label="Sections">
+    <a href="/" data-section="overview">Overview</a>
+    <a href="/models" data-section="models">Models</a>
+    <a href="/activity" data-section="activity">Activity</a>
+    <a href="/engine" data-section="engine">Engine</a>
+    <a href="/graphs" data-section="metrics">Metrics</a>
+    <a href="/explore" data-section="explore">Explore</a>
+    <a href="/logs" data-section="logs">Logs</a>
+    <a href="/playground" data-section="playground">Playground</a>
+    <a href="/diagnostics" data-section="diagnostics">Diagnostics</a>
+  </nav>
+
+  <main id="app" class="main">
+    <p class="muted">Loading&hellip;</p>
+    <noscript>This dashboard needs JavaScript.</noscript>
+  </main>
+
+  <footer class="footer">
+    <span>Local network only. The control port has no authentication.</span>
+  </footer>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import html
 import json
 import os
 import re
@@ -24,6 +23,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -42,6 +42,8 @@ from lifecycle import DEFAULT_HOT_WINDOW_SECONDS, READY_STATES, LifecycleTracker
 from logutil import clean_request_id, log_event
 from preflight import build_preflight, http_status
 from gguf_meta import GGUFFormatError, parse_gguf
+import gateway
+import webui
 
 SHARD_RE = re.compile(r"^(?P<stem>.+?)-(?P<index>\d{5})-of-(?P<total>\d{5})\.gguf$", re.I)
 QUANT_RE = re.compile(
@@ -57,6 +59,142 @@ DEFAULT_CACHE_FILE = "/data/scan_cache.json"
 # CAPTURE_RETENTION_HOURS even if captures were later disabled.
 DEFAULT_CAPTURE_RETENTION_HOURS = 24
 DEFAULT_LOG_TO_STDOUT = "proxy,http"
+
+# Dashboard chart ranges map to (seconds, Prometheus step seconds).
+CHART_RANGES = {
+    "15m": (900, 15),
+    "1h": (3600, 60),
+    "6h": (21600, 300),
+    "24h": (86400, 600),
+}
+
+# Each query is (PromQL, fixed label or None to use the model/instance label).
+# A query that fails or has no series simply leaves its panel empty.
+CHART_PANELS = [
+    {
+        "id": "gpu_memory",
+        "title": "GPU memory",
+        "unit": "bytes",
+        "queries": [
+            ("llamaswap_gpu_memory_used_bytes", "used"),
+            ("llamaswap_gpu_memory_total_bytes", "total"),
+        ],
+    },
+    {
+        "id": "gpu_util",
+        "title": "GPU utilization",
+        "unit": "percent",
+        "queries": [("llamaswap_gpu_util_percent", None)],
+    },
+    {
+        "id": "gpu_temp",
+        "title": "GPU temperature",
+        "unit": "celsius",
+        "queries": [("llamaswap_gpu_temperature_celsius", None)],
+    },
+    {
+        "id": "requests",
+        "title": "Requests per second",
+        "unit": "per_second",
+        "queries": [("sum by (model) (rate(llm_requests_total[5m]))", None)],
+    },
+    {
+        "id": "decode",
+        "title": "Decode tokens per second",
+        "unit": "per_second",
+        "queries": [("llm_decode_tokens_per_second", None)],
+    },
+    {
+        "id": "duration",
+        "title": "Average request duration",
+        "unit": "ms",
+        "queries": [
+            (
+                "sum by (model) (rate(llm_request_duration_ms_sum[5m])) "
+                "/ sum by (model) (rate(llm_request_duration_ms_count[5m]))",
+                None,
+            )
+        ],
+    },
+    {
+        "id": "host_cpu",
+        "title": "Host CPU",
+        "unit": "percent",
+        "queries": [
+            (
+                '100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)',
+                "node_exporter",
+            ),
+            (
+                '100 - (avg by (instance) (rate(windows_cpu_time_total{mode="idle"}[5m])) * 100)',
+                "windows_exporter",
+            ),
+        ],
+    },
+    {
+        "id": "host_memory",
+        "title": "Host memory used",
+        "unit": "percent",
+        "queries": [
+            (
+                "100 * (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes))",
+                "node_exporter",
+            ),
+            (
+                "100 * (1 - (windows_memory_available_bytes / windows_cs_physical_memory_bytes))",
+                "windows_exporter",
+            ),
+        ],
+    },
+    {
+        "id": "container_cpu",
+        "title": "Container CPU",
+        "unit": "percent",
+        "queries": [
+            (
+                'sum by (name) (rate(container_cpu_usage_seconds_total{name!=""}[5m])) * 100',
+                None,
+            )
+        ],
+    },
+    {
+        "id": "container_memory",
+        "title": "Container memory",
+        "unit": "bytes",
+        "queries": [
+            (
+                'sum by (name) (container_memory_working_set_bytes{name!=""})',
+                None,
+            )
+        ],
+    },
+    {
+        "id": "container_rx",
+        "title": "Container network receive",
+        "unit": "bytes_per_second",
+        "queries": [
+            (
+                'sum by (name) (rate(container_network_receive_bytes_total{name!=""}[5m]))',
+                None,
+            )
+        ],
+    },
+    {
+        "id": "container_tx",
+        "title": "Container network transmit",
+        "unit": "bytes_per_second",
+        "queries": [
+            (
+                'sum by (name) (rate(container_network_transmit_bytes_total{name!=""}[5m]))',
+                None,
+            )
+        ],
+    },
+]
+
+LOG_SERVICES = frozenset(
+    {"all", "control", "llama-swap", "prometheus", "grafana", "loki", "alloy", "cadvisor"}
+)
 
 
 def _escape_label(value: Any) -> str:
@@ -693,6 +831,71 @@ class ActivityMetrics:
             self._rows = []
         return self._rows
 
+    def recent(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Newest Activity rows for the dashboard table.
+
+        This reads the same read-only database as ``rows`` and never stores
+        prompt or completion text: Activity only has counts, timings and status.
+        """
+        limit = max(1, min(int(limit), 500))
+        if not os.path.exists(self.db_path):
+            return []
+        try:
+            uri = f"file:{self.db_path}?mode=ro"
+            con = sqlite3.connect(uri, uri=True, timeout=3)
+            try:
+                cursor = con.execute(
+                    """
+                    SELECT id, model_id, task, ts_created, resp_status_code,
+                           COALESCE(input_tokens, 0), COALESCE(output_tokens, 0),
+                           COALESCE(cache_tokens, 0),
+                           COALESCE(CASE WHEN reasoning_tokens > 0
+                                         THEN reasoning_tokens ELSE 0 END, 0),
+                           COALESCE(duration_ms, 0),
+                           COALESCE(tokens_per_second, 0),
+                           error_msg
+                    FROM activity
+                    ORDER BY id DESC
+                    LIMIT ?
+                    """,
+                    (limit,),
+                )
+                return [
+                    {
+                        "id": int(row_id),
+                        "model": str(model_id or ""),
+                        "task": str(task or "chat"),
+                        "ts": float(ts_created or 0),
+                        "status": int(status or 0),
+                        "input_tokens": int(input_tokens or 0),
+                        "output_tokens": int(output_tokens or 0),
+                        "cache_tokens": int(cache_tokens or 0),
+                        "reasoning_tokens": int(reasoning_tokens or 0),
+                        "duration_ms": float(duration_ms or 0),
+                        "tokens_per_second": float(tokens_per_second or 0),
+                        "error": str(error or ""),
+                    }
+                    for (
+                        row_id,
+                        model_id,
+                        task,
+                        ts_created,
+                        status,
+                        input_tokens,
+                        output_tokens,
+                        cache_tokens,
+                        reasoning_tokens,
+                        duration_ms,
+                        tokens_per_second,
+                        error,
+                    ) in cursor
+                ]
+            finally:
+                con.close()
+        except Exception as exc:  # noqa: BLE001 - the dashboard must not crash
+            log_event("warning", "control", "activity_read_failed", error=str(exc))
+            return []
+
 
 class AppState:
     def __init__(
@@ -704,13 +907,30 @@ class AppState:
         hot_window_seconds: int = DEFAULT_HOT_WINDOW_SECONDS,
         state_path: str | Path | None = None,
         swap_public_url: str | None = None,
+        prometheus_url: str | None = None,
+        loki_url: str | None = None,
     ):
         self.config_dir = config_dir
         self.inventory: dict[str, Any] = {}
         self.activity = ActivityMetrics(activity_db)
         self.swap_url = swap_url.rstrip("/")
         self.swap_public_url = (swap_public_url or "").rstrip("/") or None
+        self.prometheus_url = (
+            prometheus_url
+            if prometheus_url is not None
+            else os.environ.get("PROMETHEUS_URL", "http://prometheus:9090")
+        ).rstrip("/")
+        self.loki_url = (
+            loki_url
+            if loki_url is not None
+            else os.environ.get("LOKI_URL", "http://loki:3100")
+        ).rstrip("/")
+        self.capture = capture_policy()
         self.api_key = api_key
+        self.engine = gateway.EngineClient(self.swap_url, api_key)
+        self.prom_client = gateway.PrometheusClient(self.prometheus_url)
+        self.loki_client = gateway.LokiClient(self.loki_url)
+        self._paused = False
         self.readiness = Readiness(config_dir, self.swap_url, api_key)
         self.lifecycle = LifecycleTracker(
             state_path if state_path is not None else config_dir / "data" / "state.json",
@@ -815,6 +1035,559 @@ class AppState:
             "engine_reachable": engine_ok,
             "hot_window_seconds": self.lifecycle.hot_window_seconds,
             "models": models,
+        }
+
+    def disk_payload(self) -> dict[str, Any] | None:
+        root = Path(os.environ.get("MODELS_MOUNT", "/models"))
+        try:
+            usage = shutil.disk_usage(root)
+        except OSError:
+            return None
+        return {
+            "path": str(root),
+            "total_bytes": int(usage.total),
+            "used_bytes": int(usage.used),
+            "free_bytes": int(usage.free),
+        }
+
+    def activity_totals(self) -> dict[str, Any]:
+        totals: dict[str, Any] = {
+            "requests": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_tokens": 0,
+            "reasoning_tokens": 0,
+            "duration_ms": 0.0,
+            "avg_tokens_per_second": 0.0,
+        }
+        weighted_tps = 0.0
+        weighted_count = 0
+        for row in self.activity.rows():
+            (
+                _model,
+                _task,
+                _status,
+                count,
+                input_tokens,
+                output_tokens,
+                cache_tokens,
+                reasoning_tokens,
+                duration_ms,
+                tokens_per_second,
+            ) = row
+            count = int(count or 0)
+            totals["requests"] += count
+            totals["input_tokens"] += int(input_tokens or 0)
+            totals["output_tokens"] += int(output_tokens or 0)
+            totals["cache_tokens"] += int(cache_tokens or 0)
+            totals["reasoning_tokens"] += int(reasoning_tokens or 0)
+            totals["duration_ms"] += float(duration_ms or 0)
+            if count:
+                weighted_tps += float(tokens_per_second or 0) * count
+                weighted_count += count
+        if weighted_count:
+            totals["avg_tokens_per_second"] = weighted_tps / weighted_count
+        return totals
+
+    def overview_payload(self) -> dict[str, Any]:
+        inventory = self.inventory_payload()
+        models = inventory.get("models") or []
+        engine_ok, _ = self.running_snapshot()
+        compact = []
+        loaded = 0
+        runnable = 0
+        for model in models:
+            state = str(model.get("state") or "cold")
+            if state in READY_STATES:
+                loaded += 1
+            if model.get("verdict") not in {"too_big", "error"}:
+                runnable += 1
+            compact.append(
+                {
+                    "id": str(model.get("id")),
+                    "state": state,
+                    "state_since": model.get("state_since") or "",
+                    "last_error": model.get("last_error") or "",
+                    "verdict": model.get("verdict") or "",
+                    "reason_code": model.get("reason_code") or "",
+                    "size_bytes": int(model.get("size_bytes") or 0),
+                    "quant": model.get("quant") or "",
+                    "device": model.get("device") or "",
+                    "context": int(model.get("context") or 0),
+                    "ctx_min": int(model.get("ctx_min") or 0),
+                    "ctx_max": int(model.get("ctx_max") or 0),
+                    "tools": bool(model.get("tools")),
+                }
+            )
+        return {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "engine_reachable": engine_ok,
+            "resources": inventory.get("resources") or {},
+            "counts": {
+                "total": len(models),
+                "runnable": runnable,
+                "loaded": loaded,
+            },
+            "disk": self.disk_payload(),
+            "models": compact,
+            "activity": self.activity_totals(),
+        }
+
+    def activity_payload(self, limit: int = 100) -> dict[str, Any]:
+        aggregates = []
+        for row in self.activity.rows():
+            (
+                model,
+                task,
+                status,
+                count,
+                input_tokens,
+                output_tokens,
+                cache_tokens,
+                reasoning_tokens,
+                duration_ms,
+                tokens_per_second,
+            ) = row
+            count = int(count or 0)
+            aggregates.append(
+                {
+                    "model": str(model or ""),
+                    "task": str(task or "chat"),
+                    "status": int(status or 0),
+                    "count": count,
+                    "input_tokens": int(input_tokens or 0),
+                    "output_tokens": int(output_tokens or 0),
+                    "cache_tokens": int(cache_tokens or 0),
+                    "reasoning_tokens": int(reasoning_tokens or 0),
+                    "duration_ms": float(duration_ms or 0),
+                    "avg_duration_ms": (float(duration_ms or 0) / count) if count else 0.0,
+                    "avg_tokens_per_second": float(tokens_per_second or 0),
+                }
+            )
+        return {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "engine_reachable": self.running_snapshot()[0],
+            "aggregates": aggregates,
+            "recent": self.activity.recent(limit),
+            "totals": self.activity_totals(),
+        }
+
+    def _prom_query_range(
+        self, expression: str, start: int, end: int, step: int
+    ) -> list[dict[str, Any]]:
+        if not self.prometheus_url:
+            raise RuntimeError("prometheus is not configured")
+        params = urllib.parse.urlencode(
+            {"query": expression, "start": start, "end": end, "step": step}
+        )
+        request = urllib.request.Request(
+            f"{self.prometheus_url}/api/v1/query_range?{params}",
+            headers={"Accept": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=4) as response:
+            payload = json.load(response)
+        if payload.get("status") != "success":
+            raise RuntimeError(str(payload.get("error") or "prometheus query failed"))
+        return (payload.get("data") or {}).get("result") or []
+
+    def charts_payload(self, range_key: str = "1h") -> dict[str, Any]:
+        if range_key not in CHART_RANGES:
+            range_key = "1h"
+        span, step = CHART_RANGES[range_key]
+        end = int(time.time())
+        start = end - span
+        jobs = [
+            (panel, expression, label)
+            for panel in CHART_PANELS
+            for expression, label in panel["queries"]
+        ]
+        results: dict[str, list[tuple[str | None, list[dict[str, Any]]]]] = {}
+        errors: list[str] = []
+
+        def run(job: tuple[dict[str, Any], str, str | None]):
+            return self._prom_query_range(job[1], start, end, step)
+
+        with ThreadPoolExecutor(max_workers=max(1, min(8, len(jobs)))) as pool:
+            futures = {pool.submit(run, job): job for job in jobs}
+            for future, job in futures.items():
+                panel, _expression, label = job
+                try:
+                    results.setdefault(str(panel["id"]), []).append(
+                        (label, future.result())
+                    )
+                except Exception as exc:  # noqa: BLE001 - one panel must not empty the page
+                    errors.append(str(exc))
+
+        generated_at = datetime.now(timezone.utc).isoformat()
+        engine_ok = self.running_snapshot()[0]
+        if jobs and len(errors) == len(jobs):
+            return {
+                "enabled": False,
+                "generated_at": generated_at,
+                "engine_reachable": engine_ok,
+                "range": range_key,
+                "step": step,
+                "error": "prometheus_unavailable",
+                "panels": [],
+            }
+
+        panels = []
+        for panel in CHART_PANELS:
+            series = []
+            for label, result in results.get(str(panel["id"]), []):
+                for item in result:
+                    metric = item.get("metric") or {}
+                    series_label = (
+                        label
+                        or metric.get("model")
+                        or metric.get("gpu")
+                        or metric.get("instance")
+                        or metric.get("__name__")
+                        or "value"
+                    )
+                    points = []
+                    for timestamp, value in item.get("values") or []:
+                        try:
+                            points.append([float(timestamp), float(value)])
+                        except (TypeError, ValueError):
+                            continue
+                    if points:
+                        series.append(
+                            {"label": str(series_label), "points": points}
+                        )
+            panels.append(
+                {
+                    "id": panel["id"],
+                    "title": panel["title"],
+                    "unit": panel["unit"],
+                    "series": series,
+                }
+            )
+        return {
+            "enabled": True,
+            "generated_at": generated_at,
+            "engine_reachable": engine_ok,
+            "range": range_key,
+            "step": step,
+            "panels": panels,
+        }
+
+    def logs_payload(self, service: str = "all", limit: int = 200) -> dict[str, Any]:
+        service = service if service in LOG_SERVICES else "all"
+        limit = max(1, min(int(limit), 500))
+        generated_at = datetime.now(timezone.utc).isoformat()
+        engine_ok = self.running_snapshot()[0]
+        if not self.loki_url:
+            return {
+                "enabled": False,
+                "generated_at": generated_at,
+                "engine_reachable": engine_ok,
+                "service": service,
+                "error": "loki_unavailable",
+                "lines": [],
+            }
+        if service == "all":
+            query = '{job="docker"}'
+        else:
+            query = '{job="docker", service="%s"}' % service
+        end_ns = int(time.time() * 1_000_000_000)
+        start_ns = end_ns - 3600 * 1_000_000_000
+        params = urllib.parse.urlencode(
+            {
+                "query": query,
+                "limit": limit,
+                "start": start_ns,
+                "end": end_ns,
+                "direction": "backward",
+            }
+        )
+        try:
+            request = urllib.request.Request(
+                f"{self.loki_url}/loki/api/v1/query_range?{params}",
+                headers={"Accept": "application/json"},
+            )
+            with urllib.request.urlopen(request, timeout=4) as response:
+                payload = json.load(response)
+        except Exception:  # noqa: BLE001 - the section degrades instead of failing
+            return {
+                "enabled": False,
+                "generated_at": generated_at,
+                "engine_reachable": engine_ok,
+                "service": service,
+                "error": "loki_unavailable",
+                "lines": [],
+            }
+        lines = []
+        for stream in (payload.get("data") or {}).get("result") or []:
+            labels = stream.get("stream") or {}
+            for timestamp, line in stream.get("values") or []:
+                try:
+                    seconds = float(timestamp) / 1_000_000_000
+                except (TypeError, ValueError):
+                    seconds = 0.0
+                lines.append(
+                    {
+                        "ts": seconds,
+                        "service": labels.get("service") or "unknown",
+                        "container": labels.get("container") or "",
+                        "line": str(line),
+                    }
+                )
+        lines.sort(key=lambda item: item["ts"], reverse=True)
+        return {
+            "enabled": True,
+            "generated_at": generated_at,
+            "engine_reachable": engine_ok,
+            "service": service,
+            "lines": lines[:limit],
+        }
+
+    def diagnostics_payload(self) -> dict[str, Any]:
+        inventory = self.inventory_payload()
+        engine_ok, _ = self.running_snapshot()
+        return {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "engine_reachable": engine_ok,
+            "readiness": self.readiness.snapshot(),
+            "resources": inventory.get("resources") or {},
+            "disk": self.disk_payload(),
+            "capture": self.capture,
+            "monitoring": {
+                "prometheus_url": self.prometheus_url,
+                "loki_url": self.loki_url,
+            },
+            "endpoints": webui.endpoint_list(),
+        }
+
+    def engine_payload(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "enabled": False,
+            "engine_reachable": False,
+            "paused": self._paused,
+            "running": [],
+            "profiles": {"active": None, "profiles": []},
+            "version": {},
+            "hardware": {},
+            "error": "",
+        }
+        try:
+            payload["running"] = self.engine.running()
+        except gateway.GatewayError as exc:
+            payload["error"] = exc.message
+            return payload
+        payload["enabled"] = True
+        payload["engine_reachable"] = True
+        for key, call in (
+            ("profiles", self.engine.profiles),
+            ("version", self.engine.version),
+            ("hardware", self.engine.hardware),
+        ):
+            try:
+                payload[key] = call()
+            except gateway.GatewayError:
+                # Older llama-swap builds may not expose every endpoint.
+                pass
+        return payload
+
+    def engine_load(self, model: str) -> dict[str, Any]:
+        model = str(model or "").strip()
+        if not model:
+            raise gateway.GatewayError("model_missing", "model is required", status=400)
+        self.refresh_inventory()
+        record = next(
+            (
+                item
+                for item in self.inventory.get("models") or []
+                if item.get("id") == model
+            ),
+            None,
+        )
+        if record is None:
+            raise gateway.GatewayError("model_missing", f"model {model} is not in the inventory", status=404)
+        if record.get("verdict") in {"too_big", "error"}:
+            raise gateway.GatewayError("model_not_runnable", f"fit verdict is {record.get('verdict')}", status=409)
+        return self.engine.load(model)
+
+    def engine_unload(self, model: str | None) -> dict[str, Any]:
+        model = str(model or "").strip()
+        if model:
+            return self.engine.unload(model)
+        return self.engine.unload_all()
+
+    def engine_set_paused(self, paused: bool) -> dict[str, Any]:
+        result = self.engine.pause() if paused else self.engine.resume()
+        self._paused = bool(result.get("paused", paused))
+        return {"ok": True, "paused": self._paused}
+
+    def engine_set_profile(self, name: str | None) -> dict[str, Any]:
+        result = self.engine.set_profile(name)
+        return {"ok": True, "active": result.get("active")}
+
+    def engine_logs(self, limit: int = 200) -> dict[str, Any]:
+        try:
+            return {"enabled": True, "lines": self.engine.logs(limit)}
+        except gateway.GatewayError as exc:
+            return {"enabled": False, "error": exc.code, "message": exc.message, "lines": []}
+
+    def state_timeline_payload(self, range_key: str = "1h") -> dict[str, Any]:
+        if range_key not in CHART_RANGES:
+            range_key = "1h"
+        span, step = CHART_RANGES[range_key]
+        end = int(time.time())
+        start = end - span
+        try:
+            data = self.prom_client.query_range("llm_model_state", start, end, step)
+        except gateway.GatewayError as exc:
+            return {
+                "enabled": False,
+                "range": range_key,
+                "step": step,
+                "error": exc.code,
+                "message": exc.message,
+                "models": [],
+            }
+        models: dict[str, list[dict[str, Any]]] = {}
+        for item in data.get("result") or []:
+            if not isinstance(item, dict):
+                continue
+            metric = item.get("metric") or {}
+            model = str(metric.get("model") or "")
+            state = str(metric.get("state") or "")
+            values = item.get("values") or []
+            if not model or not state:
+                continue
+            for point in values:
+                try:
+                    timestamp = float(point[0])
+                    active = float(point[1]) > 0.5
+                except (TypeError, ValueError, IndexError):
+                    continue
+                if not active:
+                    continue
+                # A state series stops receiving samples when the state
+                # changes. Extend its last point by one scrape step, but not
+                # past the requested range, so consecutive states do not
+                # overlap.
+                end_ts = min(float(end), timestamp + step)
+                if end_ts <= timestamp:
+                    continue
+                models.setdefault(model, []).append(
+                    {"state": state, "start": timestamp, "end": end_ts}
+                )
+        merged_models = []
+        for model, segments in sorted(models.items()):
+            segments.sort(key=lambda item: item["start"])
+            merged: list[dict[str, Any]] = []
+            for segment in segments:
+                if (
+                    merged
+                    and merged[-1]["state"] == segment["state"]
+                    and segment["start"] <= merged[-1]["end"] + 1
+                ):
+                    merged[-1]["end"] = max(merged[-1]["end"], segment["end"])
+                else:
+                    merged.append(dict(segment))
+            if merged:
+                merged_models.append({"model": model, "segments": merged})
+        return {
+            "enabled": True,
+            "range": range_key,
+            "step": step,
+            "models": merged_models,
+        }
+
+    def explore_prom(self, expression: str, range_key: str = "1h") -> dict[str, Any]:
+        expression = str(expression or "").strip()
+        if not expression:
+            raise gateway.GatewayError("query_required", "query is required", status=400)
+        if len(expression) > 4000:
+            raise gateway.GatewayError("query_too_long", "query is too long", status=400)
+        if range_key not in CHART_RANGES:
+            range_key = "1h"
+        span, step = CHART_RANGES[range_key]
+        end = int(time.time())
+        start = end - span
+        data = self.prom_client.query_range(expression, start, end, step)
+        result_type = str(data.get("resultType") or "matrix")
+        series = []
+        rows = []
+        for item in data.get("result") or []:
+            if not isinstance(item, dict):
+                continue
+            metric = item.get("metric") or {}
+            label = (
+                metric.get("model")
+                or metric.get("name")
+                or metric.get("instance")
+                or metric.get("__name__")
+                or "value"
+            )
+            values = item.get("values")
+            if values is not None:
+                points = []
+                for timestamp, value in values:
+                    try:
+                        points.append([float(timestamp), float(value)])
+                    except (TypeError, ValueError):
+                        continue
+                if points:
+                    series.append({"label": str(label), "points": points})
+                continue
+            if item.get("value") is not None:
+                try:
+                    value = float(item["value"][1])
+                except (TypeError, ValueError, IndexError):
+                    continue
+                rows.append({"labels": metric, "value": value})
+        return {
+            "enabled": True,
+            "engine_reachable": self.running_snapshot()[0],
+            "query": expression,
+            "range": range_key,
+            "step": step,
+            "resultType": result_type,
+            "series": series,
+            "rows": rows,
+        }
+
+    def explore_loki(
+        self, query: str, range_key: str = "1h", limit: int = 200
+    ) -> dict[str, Any]:
+        query = str(query or "").strip()
+        if not query:
+            raise gateway.GatewayError("query_required", "query is required", status=400)
+        if len(query) > 4000:
+            raise gateway.GatewayError("query_too_long", "query is too long", status=400)
+        if range_key not in CHART_RANGES:
+            range_key = "1h"
+        span, _step = CHART_RANGES[range_key]
+        limit = max(1, min(int(limit), 1000))
+        end_ns = int(time.time() * 1_000_000_000)
+        start_ns = end_ns - span * 1_000_000_000
+        streams = self.loki_client.query_range(query, start_ns, end_ns, limit)
+        lines = []
+        for stream in streams:
+            labels = stream.get("stream") or {}
+            for timestamp, line in stream.get("values") or []:
+                try:
+                    seconds = float(timestamp) / 1_000_000_000
+                except (TypeError, ValueError):
+                    seconds = 0.0
+                lines.append(
+                    {
+                        "ts": seconds,
+                        "service": labels.get("service") or "unknown",
+                        "container": labels.get("container") or "",
+                        "line": str(line),
+                    }
+                )
+        lines.sort(key=lambda item: item["ts"], reverse=True)
+        return {
+            "enabled": True,
+            "engine_reachable": self.running_snapshot()[0],
+            "query": query,
+            "range": range_key,
+            "lines": lines[:limit],
         }
 
     def swap_reachable(self) -> bool:
@@ -956,59 +1729,9 @@ class AppState:
         return targets
 
     def html(self, public_base: str | None = None) -> str:
-        states = self.refresh_lifecycle()
-        models = self.inventory.get("models") or []
-        resources = self.inventory.get("resources") or {}
-        accelerator = resources.get("accelerator") or {}
-        public_base = html.escape((public_base or self.public_swap_base()).rstrip("/"))
-
-        rows = []
-        for model in models:
-            model_id = str(model.get("id"))
-            record = states.get(model_id) or {}
-            context = str(model.get("context"))
-            if model.get("ctx_max"):
-                context = f"{context} ({model.get('ctx_min')}-{model.get('ctx_max')})"
-            rows.append(
-                "<tr>"
-                f"<td>{html.escape(model_id)}</td>"
-                f"<td>{int(model.get('size_bytes') or 0) / GIB:.1f} GiB</td>"
-                f"<td>{html.escape(str(model.get('quant') or '?'))}</td>"
-                f"<td>{html.escape(str(model.get('device')))}</td>"
-                f"<td>{html.escape(context)}</td>"
-                f"<td>{html.escape(str(record.get('state') or 'cold'))}</td>"
-                f"<td>{html.escape(str(record.get('state_since') or ''))}</td>"
-                f"<td>{html.escape(str(record.get('last_error') or ''))}</td>"
-                f"<td>{html.escape(str(model.get('verdict')))}</td>"
-                "</tr>"
-            )
-
-        return f"""<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<title>Model Depot</title>
-<style>
-  body {{ font-family: system-ui, sans-serif; margin: 2rem; color: #ddd; background: #111; }}
-  table {{ border-collapse: collapse; width: 100%; }}
-  th, td {{ text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #333; }}
-  a {{ color: #7cc4ff; }}
-  .muted {{ color: #888; }}
-</style>
-<h1>Model Depot</h1>
-<p class="muted">
-  {html.escape(str(resources.get('platform') or ''))} ·
-  {html.escape(str(accelerator.get('name') or 'no accelerator'))} ·
-  <a href="{public_base}/v1/models">{public_base}/v1/models</a> ·
-  <a href="{public_base}/ui">{public_base}/ui</a> ·
-  <a href="/inventory">inventory JSON</a> ·
-  <a href="/state">state JSON</a> ·
-  <a href="/metrics">metrics</a>
-</p>
-<table>
-  <thead><tr><th>Model</th><th>Size</th><th>Quant</th><th>Device</th><th>Context</th><th>State</th><th>Since</th><th>Last error</th><th>Verdict</th></tr></thead>
-  <tbody>{''.join(rows)}</tbody>
-</table>
-</html>"""
+        # The browser only sees the control origin; the page fetches JSON from
+        # /api/* and never links to Grafana, Prometheus or the llama-swap UI.
+        return webui.render_page()
 
 
 def make_handler(state: AppState):
@@ -1017,13 +1740,21 @@ def make_handler(state: AppState):
         _status = 500
         _sent = False
 
-        def _send(self, status: int, content_type: str, body: bytes) -> None:
+        def _send(
+            self,
+            status: int,
+            content_type: str,
+            body: bytes,
+            headers: dict[str, str] | None = None,
+        ) -> None:
             self._status = status
             self._sent = True
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("X-Request-ID", self._request_id)
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(body)
 
@@ -1031,7 +1762,132 @@ def make_handler(state: AppState):
             body = json.dumps(data, ensure_ascii=False).encode()
             self._send(status, "application/json", body)
 
-        def _route(self, path: str) -> None:
+        def _read_json(self) -> dict[str, Any]:
+            raw_length = self.headers.get("Content-Length") or "0"
+            try:
+                length = int(raw_length)
+            except ValueError as exc:
+                raise ValueError("invalid Content-Length") from exc
+            if length <= 0 or length > 2_000_000:
+                raise ValueError("request body is missing or too large")
+            try:
+                data = json.loads(self.rfile.read(length))
+            except ValueError as exc:
+                raise ValueError("request body is not valid JSON") from exc
+            if not isinstance(data, dict):
+                raise ValueError("request body must be a JSON object")
+            return data
+
+        def _same_origin(self) -> bool:
+            origin = self.headers.get("Origin")
+            if not origin:
+                return True
+            host = self.headers.get("Host") or ""
+            return origin.rstrip("/") in {f"http://{host}", f"https://{host}"}
+
+        def _gateway_error(self, exc: gateway.GatewayError) -> None:
+            self._json(
+                exc.status,
+                {"ok": False, "code": exc.code, "error": exc.message},
+            )
+
+        def _route_mutation(
+            self, method: str, path: str, query: dict[str, list[str]]
+        ) -> None:
+            if not self._same_origin():
+                self._json(403, {"ok": False, "code": "origin_rejected"})
+                return
+            try:
+                data = self._read_json() if method in {"POST", "PUT"} else {}
+                if method == "POST" and path == "/api/chat":
+                    self._chat(data)
+                    return
+                if method == "POST" and path == "/api/engine/load":
+                    self._json(200, state.engine_load(str(data.get("model") or "")))
+                elif method == "POST" and path == "/api/engine/unload":
+                    self._json(200, state.engine_unload(data.get("model")))
+                elif method == "POST" and path == "/api/engine/unload_all":
+                    self._json(200, state.engine_unload(None))
+                elif method == "POST" and path == "/api/engine/pause":
+                    self._json(200, state.engine_set_paused(True))
+                elif method == "POST" and path == "/api/engine/resume":
+                    self._json(200, state.engine_set_paused(False))
+                elif method == "PUT" and path == "/api/engine/profile":
+                    name = data.get("name")
+                    if name is not None and not isinstance(name, str):
+                        raise ValueError("profile name must be a string or null")
+                    self._json(200, state.engine_set_profile(name))
+                else:
+                    self._json(404, {"ok": False, "code": "not_found"})
+            except ValueError as exc:
+                self._json(400, {"ok": False, "code": "bad_request", "error": str(exc)})
+            except gateway.GatewayError as exc:
+                self._gateway_error(exc)
+
+        def _chat(self, data: dict[str, Any]) -> None:
+            model = str(data.get("model") or "").strip()
+            messages = data.get("messages")
+            if not model:
+                raise ValueError("model is required")
+            if not isinstance(messages, list) or not messages:
+                raise ValueError("messages must be a non-empty list")
+            if len(messages) > 200:
+                raise ValueError("too many messages")
+            if len(json.dumps(messages)) > 1_000_000:
+                raise ValueError("messages are too large")
+            state.refresh_inventory()
+            record = next(
+                (
+                    item
+                    for item in state.inventory.get("models") or []
+                    if item.get("id") == model
+                ),
+                None,
+            )
+            if record is None:
+                raise gateway.GatewayError(
+                    "model_missing", f"model {model} is not in the inventory", status=404
+                )
+            if record.get("verdict") in {"too_big", "error"}:
+                raise gateway.GatewayError(
+                    "model_not_runnable",
+                    f"fit verdict is {record.get('verdict')}",
+                    status=409,
+                )
+            payload: dict[str, Any] = {
+                "model": model,
+                "messages": messages,
+                "stream": True,
+            }
+            for key in ("temperature", "top_p", "max_tokens"):
+                value = data.get(key)
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    payload[key] = value
+            upstream = state.engine.chat_stream(payload)
+            self._status = 200
+            self._sent = True
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Connection", "close")
+            self.send_header("X-Request-ID", self._request_id)
+            self.end_headers()
+            try:
+                for chunk in upstream:
+                    if chunk:
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            finally:
+                upstream.close()
+
+        def _route(self, method: str, path: str, query: dict[str, list[str]]) -> None:
+            if method != "GET":
+                self._route_mutation(method, path, query)
+                return
             if path == "/health":
                 self._send(200, "text/plain; charset=utf-8", b"OK\n")
             elif path in {"/healthz", "/v2/health/live"}:
@@ -1068,6 +1924,70 @@ def make_handler(state: AppState):
             elif path == "/state":
                 body = json.dumps(state.state_payload(), ensure_ascii=False, indent=2).encode()
                 self._send(200, "application/json", body)
+            elif path == "/api/overview":
+                self._json(200, state.overview_payload())
+            elif path == "/api/models":
+                inventory = state.inventory_payload()
+                self._json(
+                    200,
+                    {
+                        "generated_at": inventory.get("generated_at"),
+                        "engine_reachable": state.running_snapshot()[0],
+                        "resources": inventory.get("resources") or {},
+                        "models": inventory.get("models") or [],
+                    },
+                )
+            elif path == "/api/activity":
+                raw_limit = (query.get("limit") or ["100"])[0]
+                try:
+                    limit = int(raw_limit)
+                except ValueError:
+                    limit = 100
+                self._json(200, state.activity_payload(limit))
+            elif path == "/api/charts":
+                range_key = (query.get("range") or ["1h"])[0]
+                self._json(200, state.charts_payload(range_key))
+            elif path == "/api/logs":
+                service = (query.get("service") or ["all"])[0]
+                raw_limit = (query.get("limit") or ["200"])[0]
+                try:
+                    limit = int(raw_limit)
+                except ValueError:
+                    limit = 200
+                self._json(200, state.logs_payload(service, limit))
+            elif path == "/api/diagnostics":
+                self._json(200, state.diagnostics_payload())
+            elif path == "/api/engine":
+                self._json(200, state.engine_payload())
+            elif path == "/api/engine/logs":
+                raw_limit = (query.get("limit") or ["200"])[0]
+                try:
+                    limit = int(raw_limit)
+                except ValueError:
+                    limit = 200
+                self._json(200, state.engine_logs(limit))
+            elif path == "/api/state_timeline":
+                range_key = (query.get("range") or ["1h"])[0]
+                self._json(200, state.state_timeline_payload(range_key))
+            elif path == "/api/explore/prom":
+                expression = (query.get("query") or [""])[0]
+                range_key = (query.get("range") or ["1h"])[0]
+                try:
+                    self._json(200, state.explore_prom(expression, range_key))
+                except gateway.GatewayError as exc:
+                    self._gateway_error(exc)
+            elif path == "/api/explore/loki":
+                expression = (query.get("query") or [""])[0]
+                range_key = (query.get("range") or ["1h"])[0]
+                raw_limit = (query.get("limit") or ["200"])[0]
+                try:
+                    limit = int(raw_limit)
+                except ValueError:
+                    limit = 200
+                try:
+                    self._json(200, state.explore_loki(expression, range_key, limit))
+                except gateway.GatewayError as exc:
+                    self._gateway_error(exc)
             elif path.startswith("/preflight/"):
                 state.refresh_inventory()
                 model_id = urllib.parse.unquote(path[len("/preflight/"):]).strip("/")
@@ -1082,28 +2002,46 @@ def make_handler(state: AppState):
                 result = build_preflight(model, model_id, state.swap_reachable())
                 body = json.dumps(result, ensure_ascii=False).encode()
                 self._send(http_status(result["code"]), "application/json", body)
-            elif path == "/":
+            elif path.startswith("/static/"):
+                asset = webui.static_asset(path[len("/static/"):])
+                if asset is None:
+                    self._send(404, "text/plain; charset=utf-8", b"not found\n")
+                else:
+                    body, content_type = asset
+                    self._send(
+                        200,
+                        content_type,
+                        body,
+                        {"Cache-Control": "no-cache"},
+                    )
+            elif path in webui.PAGE_PATHS:
                 self._send(
                     200,
                     "text/html; charset=utf-8",
-                    state.html(state.public_swap_base(self.headers.get("Host"))).encode(),
+                    state.html().encode(),
+                    {"Cache-Control": "no-store"},
                 )
             else:
                 self._send(404, "text/plain; charset=utf-8", b"not found\n")
 
-        def do_GET(self) -> None:  # noqa: N802
-            path = urllib.parse.urlparse(self.path).path
+        def _handle(self, method: str) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            path = parsed.path
+            if path != "/" and path.endswith("/"):
+                path = path.rstrip("/")
+            query = urllib.parse.parse_qs(parsed.query)
             self._request_id = clean_request_id(self.headers.get("X-Request-ID"))
             self._status = 500
             self._sent = False
             started = time.time()
             try:
-                self._route(path)
+                self._route(method, path, query)
             except Exception as exc:  # noqa: BLE001 - one bad request must not kill the server
                 log_event(
                     "error",
                     "control",
                     "http_failed",
+                    method=method,
                     path=path,
                     error=str(exc),
                     request_id=self._request_id,
@@ -1115,12 +2053,21 @@ def make_handler(state: AppState):
                     "info",
                     "control",
                     "http",
-                    method="GET",
+                    method=method,
                     path=path,
                     status=self._status,
                     duration_ms=round((time.time() - started) * 1000, 2),
                     request_id=self._request_id,
                 )
+
+        def do_GET(self) -> None:  # noqa: N802
+            self._handle("GET")
+
+        def do_POST(self) -> None:  # noqa: N802
+            self._handle("POST")
+
+        def do_PUT(self) -> None:  # noqa: N802
+            self._handle("PUT")
 
         def log_message(self, *_args: Any) -> None:
             return

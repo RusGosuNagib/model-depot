@@ -134,7 +134,7 @@ Most 404s come from mixing the two Model Depot ports:
 | Port | What lives there |
 | --- | --- |
 | 8080 | llama-swap: `/v1`, `/v1/models`, `/ui`, `/running` |
-| 9095 | control: `/`, `/healthz`, `/readyz`, `/state`, `/inventory`, `/metrics`, `/preflight/<id>` |
+| 9095 | control: dashboard, `/healthz`, `/readyz`, `/state`, `/inventory`, `/metrics`, `/preflight/<id>` |
 | 3100 | Loki: `/metrics`, `/ready`; `/` is 404 by design |
 
 `server.ps1 preflight` uses the control port (9095). On an old commit where it
@@ -197,3 +197,26 @@ Never copy capture contents into an issue or a log.
 - Prometheus targets: `http://HOST:9090/targets`.
 - Per-model `llamacpp:*` metrics require the model to be `ready`;
   `GET /running` shows the state.
+
+## Engine action or playground request fails
+
+- `/engine` says the engine is unreachable: check `docker compose ps` and
+  `curl http://HOST:8080/health`.
+- A load can take up to the model's cold-start time; the request intentionally
+  waits. If it returns `engine_http_error`, read the control log and
+  `GET /logs/stream/upstream`.
+- A browser mutation with `origin_rejected` means its `Origin` does not match
+  the address you opened. Use the direct `http://HOST:9095/` address rather
+  than a proxy with a different origin.
+- The playground uses the control API key. `401` or `403` from the engine means
+  `API_KEY` in `.env` and the control container disagree; recreate control.
+
+## Dashboard graphs or logs say the backend is unavailable
+
+The unified page at `http://HOST:9095/` reads charts from Prometheus and logs
+from Loki through the control process. Start the `monitoring` profile and check
+that control can reach `PROMETHEUS_URL` and `LOKI_URL` (compose defaults:
+`http://prometheus:9090` and `http://loki:3100`). The models, Activity and
+diagnostics sections work without monitoring; only `/graphs` and `/logs`
+degrade. `/graphs` is the chart page; `/metrics` is still the Prometheus scrape
+endpoint.
