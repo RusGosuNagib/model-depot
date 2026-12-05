@@ -10,6 +10,15 @@ Every pull request bumps `VERSION` and adds a new section here and in
 `CHANGELOG.ru.md`. The version test and CI fail when the latest section does not
 match the version.
 
+## [0.1.4] - 2026-12-05
+
+### Changed
+
+- The 3D-print eval is now a project calculator based on the real tool: SLA and
+  FDM modes, presets, bottle/spool helpers, cost breakdown, reports, bulk edit
+  and `localStorage` persistence.
+- Replaced the acceptance suite and reference fixture to match the new spec.
+
 ## [0.1.3] - 2026-12-05
 
 ### Changed
