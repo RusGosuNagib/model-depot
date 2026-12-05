@@ -47,11 +47,15 @@ GGUF files automatically, and exposes metrics and a dashboard.
 
 Captured from a real Windows 11 + RTX 4070 deployment.
 
-| Model catalog | Activity and tokens |
+| Playground | Models |
 | --- | --- |
-| ![Model catalog](docs/assets/screenshots/models.jpg) | ![Activity](docs/assets/screenshots/activity.jpg) |
-| **Grafana overview and state timeline** | **GPU and host performance** |
-| ![Grafana overview](docs/assets/screenshots/grafana-overview.jpg) | ![Performance](docs/assets/screenshots/performance.jpg) |
+| ![Playground](docs/assets/screenshots/dashboard-playground.jpg) | ![Models](docs/assets/screenshots/dashboard-models.jpg) |
+| **Engine controls** | **Metrics and model state timeline** |
+| ![Engine](docs/assets/screenshots/dashboard-engine.jpg) | ![Metrics](docs/assets/screenshots/dashboard-metrics.jpg) |
+
+These are the main sections of the unified control dashboard. The complete set
+is available at `http://HOST:9095/`; the browser does not need to open Grafana
+or the llama-swap UI.
 
 ## Supported platforms
 
