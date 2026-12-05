@@ -290,5 +290,6 @@ See [docs/BACKLOG.md](docs/BACKLOG.md) for the full design notes.
 - [docs/ADDING-A-MODEL.md](docs/ADDING-A-MODEL.md) — directory layout, overrides.
 - [docs/MONITORING.md](docs/MONITORING.md) — Prometheus, Grafana, Loki, per-model metrics.
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — OOM, slow loads, tools.
+- [docs/DIAGRAMS.md](docs/DIAGRAMS.md) — architecture diagrams: C4, classes, components, deployment, profiles and behavior.
 - [CHANGELOG.md](CHANGELOG.md) — released versions and changes.
 - [AGENTS.md](AGENTS.md) — runbook for an agent operating the server.

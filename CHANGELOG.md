@@ -10,6 +10,18 @@ Every pull request bumps `VERSION` and adds a new section here and in
 `CHANGELOG.ru.md`. The version test and CI fail when the latest section does not
 match the version.
 
+## [0.1.6] - 2026-12-05
+
+### Added
+
+- Architecture diagram guide in English and Russian: C4 context and containers,
+  package and component views, class and object diagrams, composite structure,
+  Docker and macOS deployment, a UML profile, an ER model, use cases, scan
+  activity, cold-start and dashboard sequences, the lifecycle state machine,
+  a communication view, a timing diagram and a runtime interaction overview.
+- Ten key diagrams are also committed as PNG previews under
+  `docs/assets/diagrams/`, with the Mermaid source kept in collapsible blocks.
+
 ## [0.1.5] - 2026-12-05
 
 ### Added

@@ -292,5 +292,6 @@ llama-swap, `keep_alive` у Ollama).
 - [docs/ADDING-A-MODEL.ru.md](docs/ADDING-A-MODEL.ru.md) — структура папок и overrides.
 - [docs/MONITORING.ru.md](docs/MONITORING.ru.md) — Prometheus, Grafana, Loki, per-model метрики.
 - [docs/TROUBLESHOOTING.ru.md](docs/TROUBLESHOOTING.ru.md) — OOM, медленная загрузка, инструменты.
+- [docs/DIAGRAMS.ru.md](docs/DIAGRAMS.ru.md) — диаграммы архитектуры: C4, классы, компоненты, развёртывание, профили и поведение.
 - [CHANGELOG.ru.md](CHANGELOG.ru.md) — версии и изменения.
 - [AGENTS.md](AGENTS.md) — runbook для агента, который обслуживает сервер.
