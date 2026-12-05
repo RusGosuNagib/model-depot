@@ -10,6 +10,13 @@ Every pull request bumps `VERSION` and adds a new section here and in
 `CHANGELOG.ru.md`. The version test and CI fail when the latest section does not
 match the version.
 
+## [0.1.3] - 2026-12-05
+
+### Changed
+
+- README screenshots now show the unified dashboard: playground, models,
+  engine controls, metrics and the model state timeline.
+
 ## [0.1.2] - 2026-12-05
 
 ### Fixed

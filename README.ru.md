@@ -49,11 +49,14 @@
 
 Снято на реальном развёртывании Windows 11 + RTX 4070.
 
-| Каталог моделей | Activity и токены |
+| Playground | Модели |
 | --- | --- |
-| ![Каталог моделей](docs/assets/screenshots/models.jpg) | ![Activity](docs/assets/screenshots/activity.jpg) |
-| **Grafana: обзор и таймлайн состояний** | **GPU и производительность хоста** |
-| ![Grafana overview](docs/assets/screenshots/grafana-overview.jpg) | ![Performance](docs/assets/screenshots/performance.jpg) |
+| ![Playground](docs/assets/screenshots/dashboard-playground.jpg) | ![Модели](docs/assets/screenshots/dashboard-models.jpg) |
+| **Управление движком** | **Метрики и таймлайн состояний моделей** |
+| ![Engine](docs/assets/screenshots/dashboard-engine.jpg) | ![Метрики](docs/assets/screenshots/dashboard-metrics.jpg) |
+
+Это основные разделы единого дашборда control. Полный набор доступен на
+`http://HOST:9095/`; браузеру не нужно открывать Grafana или UI llama-swap.
 
 ## Поддерживаемые платформы
 
