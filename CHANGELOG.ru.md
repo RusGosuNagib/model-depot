@@ -10,6 +10,20 @@
 `CHANGELOG.md`. Тест версии и CI падают, если последний раздел не совпадает с
 версией.
 
+## [0.1.5] - 2026-12-05
+
+### Добавлено
+
+- Панели CPU и памяти контейнера llama-swap, которым не нужен профиль
+  cAdvisor.
+- Понятные подсказки в пустых панелях host и cAdvisor.
+
+### Исправлено
+
+- Панели Host CPU и Host memory теперь понимают актуальные имена метрик
+  windows_exporter: `windows_cpu_time_seconds_total` и
+  `windows_memory_physical_total_bytes`.
+
 ## [0.1.4] - 2026-12-05
 
 ### Изменено
