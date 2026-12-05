@@ -16,8 +16,8 @@ GGUF files automatically, and exposes metrics and a dashboard.
                  └──────────────▲───────────────────────────┘
                                 │ config
                  ┌──────────────┴───────────────────────────┐
-                 │  control :9095  scanner + inventory +    │
-                 │  Activity metrics + Prometheus HTTP SD   │
+                 │  control :9095  dashboard + scanner +    │
+                 │  inventory + Activity + Prometheus SD    │
                  └──────────────▲───────────────────────────┘
                                 │
                  Prometheus ── Grafana ── Loki ── Alloy
@@ -36,7 +36,8 @@ GGUF files automatically, and exposes metrics and a dashboard.
 - **One endpoint.** `http://host:8080/v1`, `/v1/models`, `/ui`, `/running`,
   `/metrics`.
 - **One dashboard.** Open `http://host:9095/` for overview, models, activity,
-  graphs, logs and diagnostics. Every section stays on the same origin;
+  engine controls, graphs, PromQL/LogQL explore, logs, a streaming text
+  playground and diagnostics. Every section stays on the same origin;
   Prometheus and Loki are read through the control service, so Grafana and the
   llama-swap UI are optional. Graphs and logs need the monitoring profile.
 - **Observability.** Prometheus, Grafana, Loki and Alloy under an optional
