@@ -429,7 +429,10 @@ class ControlHttpTests(unittest.TestCase):
         self.assertEqual(payload["recent"][0]["error"], "boom")
 
     def test_charts_api_degrades_without_prometheus(self) -> None:
-        self.state.prometheus_url = "http://127.0.0.1:1"
+        def unavailable(*_args):
+            raise RuntimeError("prometheus is down")
+
+        self.state._prom_query_range = unavailable
         server = self.start_server()
 
         status, _, body = self.get(server, "/api/charts?range=1h")
@@ -459,7 +462,7 @@ class ControlHttpTests(unittest.TestCase):
         self.assertEqual(decode["series"][0]["points"][0][1], 12.5)
 
     def test_logs_api_degrades_without_loki(self) -> None:
-        self.state.loki_url = "http://127.0.0.1:1"
+        self.state.loki_url = ""
         server = self.start_server()
 
         status, _, body = self.get(server, "/api/logs?service=control&limit=50")
