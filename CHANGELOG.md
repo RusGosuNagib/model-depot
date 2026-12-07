@@ -10,6 +10,23 @@ Every pull request bumps `VERSION` and adds a new section here and in
 `CHANGELOG.ru.md`. The version test and CI fail when the latest section does not
 match the version.
 
+## [0.2.0] - 2026-12-07
+
+### Added
+
+- Opt-in second engine: `engine: strata` in `overrides.yaml` plans a
+  mixture-of-experts model with the new `streamed` strategy (shared weights and
+  KV cache in VRAM, expert weights from system RAM) and launches it through a
+  `strata_cmd` template from `config/defaults.yaml`.
+- GGUF parsing now reads tensor descriptors and counts expert tensor elements,
+  so the MoE share comes from the real file. The scan cache is versioned to
+  drop metadata written by an older scanner.
+- `unlaunchable` verdict with stable `reason_code` values (`strata_cmd_unset`,
+  `strata_family_missing`, `strata_cmd_invalid`, `strata_requires_moe`) for
+  models whose fit passes but whose command cannot be built.
+- The inventory, llama-swap metadata, preflight details and dashboard show the
+  engine; preflight reports expert and resident bytes for a streamed refusal.
+
 ## [0.1.8] - 2026-12-07
 
 ### Added

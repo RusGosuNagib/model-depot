@@ -29,6 +29,43 @@ DEFAULTS = {
     "extra_flags": [],
 }
 
+STRATA_TEMPLATE = (
+    "strata launch --family {family} --model-path {model_dir} "
+    "--context {context} --port {port} --yes --no-tui"
+)
+
+
+def _resources(vram_gib: int = 12, ram_gib: int = 32) -> dict:
+    return {
+        "memory_model": "discrete",
+        "system_memory_total_bytes": ram_gib * 1024 ** 3,
+        "system_memory_budget_bytes": (ram_gib - 2) * 1024 ** 3,
+        "accelerator": {
+            "vendor": "nvidia",
+            "name": "test",
+            "memory_total_bytes": vram_gib * 1024 ** 3,
+            "memory_free_bytes": vram_gib * 1024 ** 3,
+        },
+    }
+
+
+def _moe_model(models: Path, name: str = "qwen4") -> Path:
+    """A tiny GGUF whose tensor list has real expert tensors."""
+    model_dir = models / name
+    build_gguf(
+        model_dir / f"{name}.gguf",
+        expert_count=8,
+        expert_used_count=2,
+        tensors=[
+            ("token_embd.weight", [1000, 8]),
+            ("blk.0.attn_q.weight", [16, 16]),
+            ("blk.0.ffn_gate_exps.weight", [8, 16, 4]),
+            ("blk.0.ffn_up_exps.weight", [8, 16, 4]),
+            ("blk.0.ffn_down_exps.weight", [8, 16, 4]),
+        ],
+    )
+    return model_dir
+
 
 class ScanTests(unittest.TestCase):
     def test_scans_directory_and_renders_config(self) -> None:
@@ -157,6 +194,127 @@ class ScanTests(unittest.TestCase):
             )
             rendered = (config / "llama-swap.yaml").read_text(encoding="utf-8")
             self.assertIn("--no-mmap", rendered)
+
+    def test_strata_engine_renders_the_cmd_template(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            models = root / "models"
+            config = root / "config"
+            model_dir = _moe_model(models)
+            (model_dir / "overrides.yaml").write_text(
+                "engine: strata\nfamily: qwen\ncontext: 8192\n", encoding="utf-8"
+            )
+            config.mkdir()
+
+            inventory = scan.scan_once(
+                models_dir=models,
+                config_dir=config,
+                defaults={**DEFAULTS, "strata_cmd": STRATA_TEMPLATE},
+                resources=_resources(),
+                cache_path=None,
+                mount="/models",
+                binary="llama-server",
+                api_key=None,
+                store_path=None,
+            )
+
+            model = inventory["models"][0]
+            self.assertEqual(model["engine"], "strata")
+            self.assertEqual(model["verdict"], "fits")
+            self.assertIn("strata", model["description"])
+
+            rendered_data = yaml.safe_load(
+                (config / "llama-swap.yaml").read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                rendered_data["models"]["qwen4"]["cmd"],
+                "strata launch --family qwen --model-path /models/qwen4 "
+                "--context 8192 --port ${PORT} --yes --no-tui",
+            )
+            self.assertEqual(
+                rendered_data["models"]["qwen4"]["metadata"]["model_depot"]["engine"],
+                "strata",
+            )
+
+    def test_strata_without_cmd_template_is_unlaunchable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            models = root / "models"
+            config = root / "config"
+            model_dir = _moe_model(models)
+            (model_dir / "overrides.yaml").write_text(
+                "engine: strata\nfamily: qwen\n", encoding="utf-8"
+            )
+            config.mkdir()
+
+            inventory = scan.scan_once(
+                models_dir=models,
+                config_dir=config,
+                defaults=DEFAULTS,
+                resources=_resources(),
+                cache_path=None,
+                mount="/models",
+                binary="llama-server",
+                api_key=None,
+                store_path=None,
+            )
+
+            model = inventory["models"][0]
+            self.assertEqual(model["verdict"], "unlaunchable")
+            self.assertEqual(model["reason_code"], "strata_cmd_unset")
+            self.assertTrue(model["suggestions"])
+            rendered_data = yaml.safe_load(
+                (config / "llama-swap.yaml").read_text(encoding="utf-8")
+            )
+            self.assertEqual(rendered_data["models"], {})
+
+    def test_strata_template_needs_a_family(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            models = root / "models"
+            config = root / "config"
+            model_dir = _moe_model(models)
+            (model_dir / "overrides.yaml").write_text("engine: strata\n", encoding="utf-8")
+            config.mkdir()
+
+            inventory = scan.scan_once(
+                models_dir=models,
+                config_dir=config,
+                defaults={**DEFAULTS, "strata_cmd": STRATA_TEMPLATE},
+                resources=_resources(),
+                cache_path=None,
+                mount="/models",
+                binary="llama-server",
+                api_key=None,
+                store_path=None,
+            )
+            self.assertEqual(
+                inventory["models"][0]["reason_code"], "strata_family_missing"
+            )
+
+    def test_strata_template_rejects_unknown_placeholders(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            models = root / "models"
+            config = root / "config"
+            model_dir = _moe_model(models)
+            (model_dir / "overrides.yaml").write_text("engine: strata\n", encoding="utf-8")
+            config.mkdir()
+
+            inventory = scan.scan_once(
+                models_dir=models,
+                config_dir=config,
+                defaults={**DEFAULTS, "strata_cmd": "strata {bogus}"},
+                resources=_resources(),
+                cache_path=None,
+                mount="/models",
+                binary="llama-server",
+                api_key=None,
+                store_path=None,
+            )
+            self.assertEqual(
+                inventory["models"][0]["reason_code"], "strata_cmd_invalid"
+            )
 
     def test_capture_settings_are_off_by_default_and_opt_in(self) -> None:
         default = scan.render_config([], DEFAULTS, None, "/data/metrics.db")

@@ -32,3 +32,12 @@ threads: auto
 
 # Flags added to every llama-server command unless overridden per model.
 extra_flags: []
+
+# Optional second engine. A model with `engine: strata` in its overrides.yaml
+# is planned with the MoE placement in fit.py and launched with this template
+# instead of llama-server. The default is empty: such a model stays in the
+# inventory as `unlaunchable` (reason_code strata_cmd_unset) until an operator
+# provides a command that exists in llama-swap's container.
+# Placeholders: {port} {id} {context} {family} {model} {model_dir}
+# Strata examples and the measurement caveats: docs/ADDING-A-MODEL.md.
+strata_cmd: ""

@@ -163,5 +163,94 @@ class FitTests(unittest.TestCase):
         self.assertIn("device: cpu", decision["suggestions"])
 
 
+MOE_META = {
+    **META,
+    "expert_count": 64,
+    "expert_used_count": 4,
+    "tensor_count": 100,
+    "tensor_elements": 1000,
+    "expert_elements": 800,
+}
+
+
+class StrataFitTests(unittest.TestCase):
+    def test_streams_experts_from_ram(self) -> None:
+        decision = fit_model(
+            MOE_META, int(70 * GIB), resources(16, 64), DEFAULTS, {"engine": "strata"}
+        )
+        self.assertEqual(decision["engine"], "strata")
+        self.assertEqual(decision["device"], "streamed")
+        self.assertEqual(decision["verdict"], "streamed")
+        self.assertEqual(decision["reason_code"], "fits_streamed_experts")
+        self.assertEqual(
+            [item["device"] for item in decision["strategies"]],
+            ["gpu", "streamed", "cpu"],
+        )
+        streamed = decision["strategies"][1]
+        self.assertTrue(streamed["fits"])
+        self.assertEqual(streamed["expert_bytes"], int(70 * GIB * 0.8))
+        self.assertLess(decision["vram_need_bytes"], decision["ram_need_bytes"])
+        self.assertEqual(decision["ram_need_bytes"], streamed["expert_bytes"])
+
+    def test_streamed_context_stays_inside_vram(self) -> None:
+        size = int(70 * GIB)
+        decision = fit_model(
+            MOE_META, size, resources(16, 64), DEFAULTS, {"engine": "strata"}
+        )
+        streamed = decision["strategies"][1]
+        budget = int(16 * GIB) - DEFAULTS["vram_reserve_bytes"]
+        resident = size - streamed["expert_bytes"]
+        ctx_max = decision["ctx_max"]
+        self.assertLessEqual(
+            resident + kv_bytes(MOE_META, ctx_max, "q8_0") + DEFAULTS["gpu_overhead_bytes"],
+            budget,
+        )
+        self.assertGreater(
+            resident
+            + kv_bytes(MOE_META, ctx_max + 1, "q8_0")
+            + DEFAULTS["gpu_overhead_bytes"],
+            budget,
+        )
+
+    def test_dense_model_is_unlaunchable_on_strata(self) -> None:
+        decision = fit_model(
+            META, int(9 * GIB), resources(16, 64), DEFAULTS, {"engine": "strata"}
+        )
+        self.assertEqual(decision["verdict"], "unlaunchable")
+        self.assertEqual(decision["reason_code"], "strata_requires_moe")
+        self.assertTrue(decision["suggestions"])
+
+    def test_moe_that_still_fits_vram_uses_gpu(self) -> None:
+        decision = fit_model(
+            MOE_META, int(9 * GIB), resources(16, 64), DEFAULTS, {"engine": "strata"}
+        )
+        self.assertEqual(decision["device"], "gpu")
+        self.assertEqual(decision["reason_code"], "fits_vram")
+
+    def test_moe_larger_than_total_memory_is_too_big(self) -> None:
+        decision = fit_model(
+            MOE_META, int(150 * GIB), resources(16, 64), DEFAULTS, {"engine": "strata"}
+        )
+        self.assertEqual(decision["verdict"], "too_big")
+        streamed = decision["strategies"][1]
+        self.assertFalse(streamed["fits"])
+        self.assertEqual(streamed["reason_code"], "insufficient_total_memory")
+
+    def test_streamed_is_not_offered_to_llama_cpp(self) -> None:
+        decision = fit_model(MOE_META, int(70 * GIB), resources(16, 64), DEFAULTS, {})
+        self.assertEqual(decision["engine"], "llama")
+        self.assertNotIn("streamed", [item["device"] for item in decision["strategies"]])
+
+    def test_strata_ignores_a_forced_device(self) -> None:
+        decision = fit_model(
+            MOE_META,
+            int(70 * GIB),
+            resources(16, 64),
+            DEFAULTS,
+            {"engine": "strata", "device": "cpu"},
+        )
+        self.assertEqual(decision["device"], "streamed")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -223,7 +223,7 @@ class LifecycleTracker:
                 last_error = ""
                 ready_since = ""
 
-                if verdict in {"too_big", "error"}:
+                if verdict in {"too_big", "error", "unlaunchable"}:
                     state = UNAVAILABLE
                     last_error = str(model.get("reason_code") or verdict)
                 elif not engine_ok:

@@ -35,8 +35,10 @@ GGUF files automatically, and exposes metrics and a dashboard.
 - **Filesystem discovery.** Drop a GGUF into `MODELS_DIR/<model-id>/` and it
   appears in `/v1/models` within a minute. No hand-written model list.
 - **Fit by facts, not guesses.** The scanner reads GGUF metadata and real file
-  sizes, computes the KV cache, and picks `gpu`, `cpu` or `too_big` against the
-  machine's actual VRAM/RAM.
+  sizes, computes the KV cache, and picks `gpu`, `cpu`, `streamed` (MoE experts
+  from RAM) or `too_big` against the machine's actual VRAM/RAM.
+- **A second engine, opt-in.** `engine: strata` in `overrides.yaml` hands a
+  mixture-of-experts model to Strata; everything else stays on llama.cpp.
 - **One endpoint.** `http://host:8080/v1`, `/v1/models`, `/ui`, `/running`,
   `/metrics`.
 - **One dashboard.** Open `http://host:9095/` for overview, models, activity,
