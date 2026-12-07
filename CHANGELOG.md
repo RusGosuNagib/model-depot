@@ -10,6 +10,13 @@ Every pull request bumps `VERSION` and adds a new section here and in
 `CHANGELOG.ru.md`. The version test and CI fail when the latest section does not
 match the version.
 
+## [0.1.8] - 2026-12-07
+
+### Added
+
+- MIT license in `LICENSE`, a License section in both READMEs and the
+  `license` field in `evals/package.json`.
+
 ## [0.1.7] - 2026-12-05
 
 ### Changed
