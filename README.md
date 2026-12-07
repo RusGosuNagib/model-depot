@@ -275,6 +275,10 @@ adds a matching section to both changelog languages. CI rejects a PR that does
 not move the version. There are no git tags or separate release workflow: the
 version file and the changelog section are the release record.
 
+## License
+
+MIT. See [`LICENSE`](LICENSE).
+
 ## Documentation languages
 
 Documentation is maintained in English and Russian. **An agent changing a guide

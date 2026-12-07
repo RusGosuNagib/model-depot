@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Model Depot model evaluation harness",
+  "license": "MIT",
   "engines": {
     "node": ">=20"
   },
