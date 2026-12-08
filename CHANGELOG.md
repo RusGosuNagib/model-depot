@@ -10,6 +10,23 @@ Every pull request bumps `VERSION` and adds a new section here and in
 `CHANGELOG.ru.md`. The version test and CI fail when the latest section does not
 match the version.
 
+## [0.2.1] - 2026-12-08
+
+### Changed
+
+- The hosted GitHub Actions workflow is gone. `scripts/check.py` runs the same
+  checks locally: unit tests, byte-compilation, YAML/JSON validation, JavaScript
+  and shell syntax, shellcheck, compose config and PowerShell parsing. `--image`
+  adds the control image build and `--base <ref>` compares `VERSION` with a
+  branch. Steps whose tool is not installed are listed as skipped instead of
+  failing the run.
+- `AGENTS.md`, `README.md` and the dev loop now describe the local check instead
+  of a CI job.
+
+### Removed
+
+- `.github/workflows/ci.yml`.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

@@ -265,6 +265,7 @@ See [docs/ADDING-A-MODEL.md](docs/ADDING-A-MODEL.md).
 ```
 core/          OS-neutral: compose, scanner, monitoring, OpenCode config
 platforms/     host adapters: windows / linux / macos
+scripts/       check.py, the local pre-PR check (no hosted CI)
 config/        defaults.yaml (committed), generated files (gitignored)
 docs/          platform matrix, model guide, troubleshooting
 ```
@@ -273,9 +274,10 @@ docs/          platform matrix, model guide, troubleshooting
 
 The current version is stored in [`VERSION`](VERSION); the history is in
 [`CHANGELOG.md`](CHANGELOG.md). Every pull request bumps the SemVer value and
-adds a matching section to both changelog languages. CI rejects a PR that does
-not move the version. There are no git tags or separate release workflow: the
-version file and the changelog section are the release record.
+adds a matching section to both changelog languages.
+`scripts/check.py --base origin/main` rejects a version that did not move.
+There are no git tags or separate release workflow: the version file and the
+changelog section are the release record.
 
 ## License
 

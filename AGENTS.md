@@ -38,8 +38,9 @@ One OpenAI-compatible endpoint at `http://<host>:8080/v1` where:
    completion text. Enable them only with `CAPTURE_BUFFER_MB` plus
    `CAPTURE_RETENTION_HOURS`, and turn them back off when finished.
 10. **Bump the version and changelog before every PR.** Update `VERSION` and add
-    the matching section to `CHANGELOG.md` and `CHANGELOG.ru.md`. CI rejects a
-    PR that does not move the version.
+    the matching section to `CHANGELOG.md` and `CHANGELOG.ru.md`.
+    `python3 scripts/check.py --base origin/main` rejects a version that did
+    not move.
 
 ## Documentation is bilingual
 
@@ -74,18 +75,20 @@ section of `CHANGELOG.md` and `CHANGELOG.ru.md`.
 - MAJOR: a breaking API, configuration or on-disk layout change.
 
 `core/scanner/tests/test_version.py` fails when the latest changelog section
-does not match `VERSION`. The CI `version` job fails a pull request whose
-`VERSION` is not greater than the base branch. The version and the changelog
+does not match `VERSION`. `scripts/check.py --base <ref>` fails when `VERSION`
+is not greater than the base branch. The version and the changelog
 section are the release record; do not create git tags or a separate release
 workflow for them.
 
 ## Working agreement
 
 - Work on a branch and open a PR; do not push to `main`.
-- Run the dev-loop checks below before the PR. CI runs unit tests, the
-  version/changelog check, YAML/JSON validation, shellcheck, compose config, the
-  control image build and PowerShell parsing only. CI never starts the stack,
-  loads a model or touches a GPU.
+- Run `python3 scripts/check.py` before the PR: add `--base origin/main` for the
+  version comparison and `--image` for the control image build. There is no
+  hosted CI; the script runs the unit tests, the version/changelog check,
+  YAML/JSON validation, JavaScript and shell syntax, shellcheck, compose config
+  and PowerShell parsing. It never starts the stack, loads a model or touches a
+  GPU.
 - Keep `*.sh`, `*.ps1`, YAML and JSON as LF. `.gitattributes` enforces it;
   CRLF scripts fail in containers with `\r: command not found`.
 
@@ -118,10 +121,14 @@ workflow for them.
   PowerShell 5.1; `bootstrap.ps1` re-launches itself with UAC.
 - `config/defaults.yaml` — committed policy. Everything else under `config/`
   is runtime output. `evals/` is a standalone Node/Playwright model benchmark;
-  it is not part of the control service or CI test suite.
+  it is not part of the control service or the pre-PR check.
 - `compose.yaml` plus `compose.nvidia.yaml`/`compose.amd.yaml`; monitoring is
   the `monitoring` compose profile. `opencode/opencode.jsonc` is a static
   provider template: update its model list after `refresh`.
+- `scripts/check.py` — the local pre-PR check. It replaces the hosted workflow:
+  unit tests, byte-compilation, YAML/JSON validation, JavaScript and shell
+  syntax, shellcheck, compose config and PowerShell parsing; `--image` also
+  builds the control image. `--base <ref>` compares `VERSION` with a branch.
 - `VERSION` and `CHANGELOG.md`/`CHANGELOG.ru.md` — the repository release
   version and its bilingual history; bump them before every PR.
 
@@ -132,20 +139,15 @@ tests fail with `ModuleNotFoundError`.
 ## Dev loop
 
 ```bash
-python3 -m unittest discover -s core/scanner/tests -t core/scanner -v
+python3 scripts/check.py                  # run what this machine has
+python3 scripts/check.py --base origin/main
+python3 scripts/check.py --image           # also builds the control image
 cd core/scanner && python3 -m unittest tests.test_fit.FitTests.test_fits_gpu -v
-python3 -m py_compile core/scanner/scan.py core/scanner/webui.py \
-  core/scanner/gateway.py core/scanner/fit.py core/scanner/preflight.py \
-  core/scanner/gguf_meta.py core/scanner/health.py core/scanner/logutil.py \
-  core/scanner/lifecycle.py
-node --check core/scanner/static/app.js
-bash -n platforms/linux/*.sh
-shellcheck platforms/linux/*.sh
-node --check evals/run.mjs
-node --check evals/acceptance/3d-print-quote.mjs
 ```
 
-There is no Python formatter or linter config; do not invent one.
+On Windows use `python scripts\check.py`. The script lists skipped tools at the
+end, so a machine without Docker, Node or shellcheck still runs the Python
+tests. There is no Python formatter or linter config; do not invent one.
 
 ## How a scan and a request flow
 

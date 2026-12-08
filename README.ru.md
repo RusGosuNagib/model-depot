@@ -267,6 +267,7 @@ ttl: 1800
 ```
 core/          не зависит от ОС: compose, сканер, мониторинг, конфиг OpenCode
 platforms/     адаптеры хоста: windows / linux / macos
+scripts/       check.py — локальная проверка перед PR (CI нет)
 config/        defaults.yaml (в git), сгенерированные файлы (в .gitignore)
 docs/          матрица платформ, гайд по моделям, troubleshooting
 ```
@@ -275,9 +276,10 @@ docs/          матрица платформ, гайд по моделям, tr
 
 Текущая версия хранится в [`VERSION`](VERSION); история — в
 [`CHANGELOG.ru.md`](CHANGELOG.ru.md). Каждый pull request поднимает значение
-SemVer и добавляет совпадающий раздел в оба языка changelog. CI отклоняет PR,
-в котором версия не изменилась. Git-тегов и отдельного release-workflow нет:
-версия и раздел changelog — это и есть запись о релизе.
+SemVer и добавляет совпадающий раздел в оба языка changelog.
+`scripts/check.py --base origin/main` падает, если версия не выросла.
+Git-тегов и отдельного release-workflow нет: версия и раздел changelog — это и
+есть запись о релизе.
 
 ## Лицензия
 
