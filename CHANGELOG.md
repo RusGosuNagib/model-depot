@@ -10,6 +10,22 @@ Every pull request bumps `VERSION` and adds a new section here and in
 `CHANGELOG.ru.md`. The version test and CI fail when the latest section does not
 match the version.
 
+## [0.2.2] - 2026-12-08
+
+### Added
+
+- `docs/STRATA-TEST.md` and its Russian pair: a repeatable plan that compares
+  Strata with llama.cpp on the same GGUF files for Inkling-2-Mini and
+  Qwen4-35B-A3B. It fixes the fairness rules, the throughput and quality
+  measurements, the stability check, the verdict rules and a results template.
+- `scripts/bench_endpoint.py`: a stdlib measurement client for any
+  OpenAI-compatible endpoint. It reports TTFT, prefill and decode per context
+  and writes CSV, so both engines are measured by the same code.
+
+### Changed
+
+- `scripts/check.py` also byte-compiles the scripts directory.
+
 ## [0.2.1] - 2026-12-08
 
 ### Changed

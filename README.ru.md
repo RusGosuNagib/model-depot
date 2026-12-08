@@ -320,6 +320,7 @@ llama-swap, `keep_alive` у Ollama).
 - [docs/INSTALL.ru.md](docs/INSTALL.ru.md) — гайд по установке для Windows, Linux и macOS.
 - [docs/PLATFORMS.ru.md](docs/PLATFORMS.ru.md) — матрица платформ и адаптеры хоста.
 - [docs/ADDING-A-MODEL.ru.md](docs/ADDING-A-MODEL.ru.md) — структура папок и overrides.
+- [docs/STRATA-TEST.ru.md](docs/STRATA-TEST.ru.md) — план теста: Strata против llama.cpp на одних файлах.
 - [docs/MONITORING.ru.md](docs/MONITORING.ru.md) — Prometheus, Grafana, Loki, per-model метрики.
 - [docs/TROUBLESHOOTING.ru.md](docs/TROUBLESHOOTING.ru.md) — OOM, медленная загрузка, инструменты.
 - [docs/DIAGRAMS.ru.md](docs/DIAGRAMS.ru.md) — диаграммы архитектуры: C4, классы, компоненты, развёртывание, профили и поведение.

@@ -54,6 +54,7 @@ the Russian. There is no automated checker, so review the pair before committing
 | `AGENTS.md` | `AGENTS.ru.md` |
 | `docs/PLATFORMS.md` | `docs/PLATFORMS.ru.md` |
 | `docs/ADDING-A-MODEL.md` | `docs/ADDING-A-MODEL.ru.md` |
+| `docs/STRATA-TEST.md` | `docs/STRATA-TEST.ru.md` |
 | `docs/MONITORING.md` | `docs/MONITORING.ru.md` |
 | `docs/TROUBLESHOOTING.md` | `docs/TROUBLESHOOTING.ru.md` |
 | `docs/BACKLOG.md` | `docs/BACKLOG.ru.md` |
@@ -129,6 +130,8 @@ workflow for them.
   unit tests, byte-compilation, YAML/JSON validation, JavaScript and shell
   syntax, shellcheck, compose config and PowerShell parsing; `--image` also
   builds the control image. `--base <ref>` compares `VERSION` with a branch.
+  `scripts/bench_endpoint.py` measures prefill, TTFT and decode for
+  `docs/STRATA-TEST.md` against any OpenAI-compatible endpoint.
 - `VERSION` and `CHANGELOG.md`/`CHANGELOG.ru.md` — the repository release
   version and its bilingual history; bump them before every PR.
 

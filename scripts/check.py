@@ -34,6 +34,8 @@ COMPILE_FILES = [
     "core/scanner/health.py",
     "core/scanner/logutil.py",
     "core/scanner/lifecycle.py",
+    "scripts/check.py",
+    "scripts/bench_endpoint.py",
 ]
 
 YAML_FILES = [

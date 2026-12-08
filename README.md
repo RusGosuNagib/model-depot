@@ -318,6 +318,7 @@ See [docs/BACKLOG.md](docs/BACKLOG.md) for the full design notes.
 - [docs/INSTALL.md](docs/INSTALL.md) — installation guide for Windows, Linux and macOS.
 - [docs/PLATFORMS.md](docs/PLATFORMS.md) — platform matrix and host adapters.
 - [docs/ADDING-A-MODEL.md](docs/ADDING-A-MODEL.md) — directory layout, overrides.
+- [docs/STRATA-TEST.md](docs/STRATA-TEST.md) — test plan: Strata against llama.cpp on the same files.
 - [docs/MONITORING.md](docs/MONITORING.md) — Prometheus, Grafana, Loki, per-model metrics.
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — OOM, slow loads, tools.
 - [docs/DIAGRAMS.md](docs/DIAGRAMS.md) — architecture diagrams: C4, classes, components, deployment, profiles and behavior.

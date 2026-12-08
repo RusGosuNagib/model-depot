@@ -58,6 +58,7 @@
 | `AGENTS.md` | `AGENTS.ru.md` |
 | `docs/PLATFORMS.md` | `docs/PLATFORMS.ru.md` |
 | `docs/ADDING-A-MODEL.md` | `docs/ADDING-A-MODEL.ru.md` |
+| `docs/STRATA-TEST.md` | `docs/STRATA-TEST.ru.md` |
 | `docs/MONITORING.md` | `docs/MONITORING.ru.md` |
 | `docs/TROUBLESHOOTING.md` | `docs/TROUBLESHOOTING.ru.md` |
 | `docs/BACKLOG.md` | `docs/BACKLOG.ru.md` |
@@ -133,7 +134,8 @@ request подними его и добавь `## [x.y.z] - YYYY-MM-DD` перв
   workflow: unit-тесты, байт-компиляция, валидация YAML/JSON, синтаксис
   JavaScript и shell, shellcheck, compose config и парсинг PowerShell;
   `--image` дополнительно собирает образ control, `--base <ref>` сравнивает
-  `VERSION` с веткой.
+  `VERSION` с веткой. `scripts/bench_endpoint.py` измеряет prefill, TTFT и
+  декод для `docs/STRATA-TEST.ru.md` на любом OpenAI-совместимом эндпоинте.
 - `VERSION` и `CHANGELOG.md`/`CHANGELOG.ru.md` — версия релиза репозитория и её
   двуязычная история; поднимай их перед каждым PR.
 
