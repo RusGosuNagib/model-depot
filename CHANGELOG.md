@@ -10,6 +10,54 @@ Every pull request bumps `VERSION` and adds a new section here and in
 `CHANGELOG.ru.md`. The version test and CI fail when the latest section does not
 match the version.
 
+## [0.3.0] - 2026-12-09
+
+### Added
+
+- One image for both engines: `docker/strata` builds llama-swap with the Strata
+  engine and `strata-serve`, which keeps the engine in the foreground and stops
+  it on SIGTERM. `compose.yaml` builds that image and keeps the prepared packs
+  in the `strata_data` volume; the container still runs as an unprivileged user.
+- `strata_model` in `overrides.yaml` and `{strata_model}` in the template: a
+  two-shard GGUF such as Qwen4 needs the Strata size name (`UD-IQ4_XS`). The
+  scanner reports `strata_model_missing` when the key is absent.
+
+### Changed
+
+- `config/defaults.yaml` ships the working `strata_cmd` template, so a model
+  with `engine: strata`, `family` and `strata_model` launches without further
+  configuration.
+- The llama-swap base image must be newer than the digest that shipped with
+  0.2.x: that build cannot load Qwen4 (`unknown pre-tokenizer type: 'qwen4'`).
+  The image stays pinned, now by the newer digest in `.env`.
+- The generated llama-swap config sets `healthCheckTimeout` to 1800 s when a
+  Strata model is present. The default of 120 s is shorter than the first
+  start, which prepares a pack.
+
+## [0.2.3] - 2026-12-09
+
+### Added
+
+- `docs/STRATA-RESULTS.md` and its Russian pair: the measured comparison for
+  Qwen4-35B-A3B `UD-IQ4_XS` and Inkling-2-Mini `UD-IQ2_XXS`/`UD-Q4_K_XL`, with
+  the host, versions, settings, throughput, quality, stability and the verdict.
+- `scripts/quality_check.py`: the five quality checks from the plan — one tool
+  call, two in one turn, a needle, code whose asserts are executed, and a
+  Russian answer checked for CJK characters.
+- `scripts/gguf_info.py`: prints the GGUF architecture, trained context, layer
+  and expert counts the comparison needs.
+
+### Changed
+
+- `scripts/bench_endpoint.py` counts `reasoning_content` as generated tokens, so
+  a thinking model no longer reports zero decode, and writes CSV through the
+  `csv` module. The prompt size is calibrated on a small probe instead of the
+  full request, so a 256k row cannot overshoot the context.
+- `docs/STRATA-TEST.md` and its Russian pair record what the measurements
+  required: the family selectors (`qwen4-35b-a3b`, `inkling-2-mini`), per-family
+  KV formats, Strata's answer reserve, `STRATA_ARENA_PIN_GIB`, the needle output
+  budget, and a relaunch per context.
+
 ## [0.2.2] - 2026-12-08
 
 ### Added

@@ -99,29 +99,36 @@ control-дашборде. То же с `unlaunchable`: причина и под�
 
 ```yaml
 engine: strata
-family: qwen          # селектор семейства Strata, передаётся в шаблон
-context: 131072       # 128k — обычная цель для кодинг-агентов
+family: qwen4-35b-a3b   # селектор семейства Strata, передаётся в шаблон
+strata_model: UD-IQ4_XS # имя размера Strata; нужно для GGUF из двух шардов
+context: 131072         # 128k — обычная цель для кодинг-агентов
 ```
 
 `device` для модели Strata игнорируется: размещение выбирается по VRAM и доле
 экспертов, а принудительные `cpu` или `hybrid` только спрятали бы рабочую
 модель.
 
-Команду сканер не придумывает. llama-swap может запустить только то, что есть
-в его контейнере, поэтому шаблон задаёт оператор в `config/defaults.yaml`:
+Команду сканер не придумывает. Шаблон задаёт оператор в
+`config/defaults.yaml`. `docker/strata` собирает один образ, в котором живут
+llama-swap, llama-server и движок Strata, и кладёт туда `strata-serve` —
+обёртку, которая держит движок на переднем плане:
 
 ```yaml
 strata_cmd: >-
-  strata launch --family {family} --model-path {model_dir}
-  --context {context} --port {port} --yes --no-tui
+  env FAMILY={family} MODEL={strata_model} MODEL_PATH={model_dir}
+  CONTEXT={context} STRATA_PRESET={id} STRATA_DATA_DIR=/data/strata
+  STRATA_ARENA_PIN_GIB=10 strata-serve --port {port}
 ```
 
 Плейсхолдеры: `{port}` (превращается в `${PORT}` llama-swap), `{id}`,
-`{context}`, `{family}`, `{model}` (основной файл GGUF) и `{model_dir}` (папка
-модели). Шаблон должен держать процесс на переднем плане: `strata launch`
-запускает сервер и возвращает управление, а llama-swap выгружает модель, чья
-команда завершилась. Нужна обёртка, которая ждёт и останавливает сервер по
-SIGTERM, либо собранный образ движка.
+`{context}`, `{family}`, `{model}` (основной файл GGUF), `{model_dir}` (папка
+модели) и `{strata_model}` (имя размера Strata, например `UD-IQ4_XS`). Шаблон
+должен держать процесс на переднем плане: `strata launch` запускает сервер и
+возвращает управление, поэтому `strata-serve` запускает его, ждёт и
+останавливает движок по SIGTERM. Файлы модели читаются на месте, а
+подготовленный пак лежит в томе `strata_data`. Когда в конфиге есть модель
+Strata, сканер поднимает `healthCheckTimeout` llama-swap до 1800 с: первый
+запуск готовит пак, и 120 с по умолчанию его бы обрезали.
 
 Если конфигурация неполная, модель остаётся в инвентаре как `unlaunchable`, а
 не запускается сломанной:
@@ -130,6 +137,7 @@ SIGTERM, либо собранный образ движка.
 | --- | --- |
 | `strata_cmd_unset` | `strata_cmd` пуст в `config/defaults.yaml` |
 | `strata_family_missing` | в шаблоне есть `{family}`, но в overrides нет `family` |
+| `strata_model_missing` | в шаблоне есть `{strata_model}`, но в overrides нет `strata_model` |
 | `strata_cmd_invalid` | в шаблоне неизвестный плейсхолдер или лишняя скобка |
 | `strata_requires_moe` | в файле нет экспертных тензоров, Strata его не обслужит |
 
