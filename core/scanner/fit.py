@@ -163,6 +163,10 @@ def expert_share(meta: dict[str, Any]) -> float:
     an exact byte count.
     """
     total = int(meta.get("tensor_elements") or 0)
+    streamed = int(meta.get("per_layer_token_embd_elements") or 0)
+    # The engram is not part of the weight shard; including it in the
+    # denominator would undercount the expert share.
+    total = max(0, total - streamed)
     experts = int(meta.get("expert_elements") or 0)
     if total <= 0 or experts <= 0:
         return 0.0
@@ -185,9 +189,13 @@ def _streamed_strategy(
     system RAM. This is the only placement that lets a model larger than VRAM
     run, and it is only offered when the file actually contains expert tensors.
     """
+    streamed_bytes = int(meta.get("per_layer_token_embd_bytes") or 0)
+    # The engram is streamed from the SSD, not kept in VRAM or RAM. Exclude it
+    # from both the resident weight estimate and the total-memory check.
+    weights_bytes = max(0, int(size_bytes) - streamed_bytes)
     share = expert_share(meta)
-    expert_bytes = int(int(size_bytes) * share)
-    resident_bytes = int(size_bytes) - expert_bytes
+    expert_bytes = int(weights_bytes * share)
+    resident_bytes = weights_bytes - expert_bytes
     per_token = kv_bytes(meta, 1, kv_type)
     need_min = resident_bytes + kv_bytes(meta, min_context, kv_type) + int(overhead_bytes)
     total_budget = vram_budget + ram_budget if vram_budget and ram_budget else 0
@@ -204,6 +212,7 @@ def _streamed_strategy(
         "reason_code": "no_expert_weights",
         "expert_bytes": expert_bytes,
         "resident_bytes": resident_bytes,
+        "streamed_bytes": streamed_bytes,
         "ram_need_bytes": expert_bytes,
     }
 
@@ -219,9 +228,9 @@ def _streamed_strategy(
     room = vram_budget - resident_bytes - int(overhead_bytes)
     ctx_max = min(max_context, room // per_token) if room > 0 and per_token else 0
     if total_budget and (
-        int(size_bytes) + kv_bytes(meta, max(1, ctx_max), kv_type) > total_budget
+        weights_bytes + kv_bytes(meta, max(1, ctx_max), kv_type) > total_budget
     ):
-        room_total = total_budget - int(size_bytes)
+        room_total = total_budget - weights_bytes
         ctx_max = (
             min(ctx_max, room_total // per_token)
             if room_total > 0 and per_token
@@ -233,7 +242,7 @@ def _streamed_strategy(
     if ctx_max < min_context:
         fits_total = bool(
             total_budget
-            and int(size_bytes) + kv_bytes(meta, min_context, kv_type) <= total_budget
+            and weights_bytes + kv_bytes(meta, min_context, kv_type) <= total_budget
         )
         strategy["reason_code"] = (
             "insufficient_vram"

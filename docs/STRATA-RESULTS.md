@@ -33,6 +33,9 @@ Qwen4 keeps its 10.73 GiB engram (the `per_layer_token_embd.weight` tensor, 20.5
 parameters) on the SSD: `-ot per_layer_token_embd=CPU --lazy-mode on`, and the
 lazy default already applies to tensors above 4 GiB.
 
+The depot fit reads both shards and excludes this engram from the resident and
+total-memory estimates, so Qwen4 keeps the 131072-token context.
+
 ## Settings that differ from the plan
 
 - **llama.cpp is tuned per context.** `--n-cpu-moe` is the smallest value that

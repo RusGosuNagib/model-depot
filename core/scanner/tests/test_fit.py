@@ -7,7 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from fit import GIB, fit_model, kv_bytes  # noqa: E402
+from fit import GIB, expert_share, fit_model, kv_bytes  # noqa: E402
 
 META = {
     "layers": 40,
@@ -211,6 +211,28 @@ class StrataFitTests(unittest.TestCase):
             + DEFAULTS["gpu_overhead_bytes"],
             budget,
         )
+
+    def test_streamed_engram_is_excluded_from_weights_and_total(self) -> None:
+        metadata = {
+            **MOE_META,
+            "context_length": 131072,
+            "per_layer_token_embd_elements": 200,
+            "per_layer_token_embd_bytes": int(10 * GIB),
+        }
+        decision = fit_model(
+            metadata,
+            int(70 * GIB),
+            resources(16, 64),
+            DEFAULTS,
+            {"engine": "strata", "context": 131072},
+        )
+        self.assertEqual(decision["device"], "streamed")
+        streamed = decision["strategies"][1]
+        self.assertEqual(streamed["streamed_bytes"], int(10 * GIB))
+        self.assertEqual(streamed["expert_bytes"], int(60 * GIB))
+        self.assertEqual(streamed["resident_bytes"], 0)
+        self.assertEqual(decision["context"], 131072)
+        self.assertEqual(expert_share(metadata), 1.0)
 
     def test_dense_model_is_unlaunchable_on_strata(self) -> None:
         decision = fit_model(

@@ -10,6 +10,17 @@ Every pull request bumps `VERSION` and adds a new section here and in
 `CHANGELOG.ru.md`. The version test and CI fail when the latest section does not
 match the version.
 
+## [0.3.2] - 2026-12-09
+
+### Fixed
+
+- The Strata fit now reads every GGUF shard and excludes the
+  `per_layer_token_embd` engram from the resident and total-memory estimates.
+  Qwen4-35B-A3B keeps its 131072-token context instead of being capped at
+  24576.
+- `docker/strata/strata-serve` is forced to LF by `.gitattributes`, so a
+  Windows checkout no longer breaks the shebang in the built image.
+
 ## [0.3.1] - 2026-12-09
 
 ### Changed

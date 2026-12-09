@@ -57,7 +57,7 @@ DEFAULT_CACHE_FILE = "/data/scan_cache.json"
 
 # Bump when parse_gguf starts returning new fields: cached metadata from an
 # older scanner lacks them and would silently disable MoE placement.
-META_VERSION = 2
+META_VERSION = 3
 
 # The first Strata start prepares a pack and can take minutes; llama-swap's
 # default health check timeout is 120 s and would fail it. The value is only
@@ -727,6 +727,22 @@ def scan_once(
             meta_error = None
             try:
                 meta = parse_gguf(entry["main"])
+                # Split models can keep a large non-expert tensor (Qwen4's
+                # per_layer_token_embd engram) in its own shard. Merge the
+                # tensor totals so the fit sees the whole model, not just the
+                # first shard.
+                for shard in entry["files"]:
+                    if shard == entry["main"]:
+                        continue
+                    extra = parse_gguf(shard)
+                    for key in (
+                        "tensor_count",
+                        "tensor_elements",
+                        "expert_elements",
+                        "per_layer_token_embd_elements",
+                        "per_layer_token_embd_bytes",
+                    ):
+                        meta[key] = int(meta.get(key) or 0) + int(extra.get(key) or 0)
             except (GGUFFormatError, OSError) as exc:
                 meta = {}
                 meta_error = str(exc)
