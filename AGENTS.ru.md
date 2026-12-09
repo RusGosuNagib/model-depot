@@ -251,15 +251,16 @@ Suggestions выводятся из fit; ничего не загружаетс�
 2. Split-шарды держи вместе. Для vision-модели нужен `mmproj-*.gguf` рядом.
 3. Добавь `overrides.yaml` для инструментов, CPU, фиксированного контекста или
    дополнительных флагов. Поддерживаемые ключи: `name`, `engine`
-   (`llama|strata`), `family` (селектор семейства Strata), `device`
+   (`llama|strata`), `family` (селектор семейства Strata), `strata_model` (имя
+   размера Strata, например `UD-IQ4_XS`), `device`
    (`auto|gpu|cpu|hybrid`), `context`, `kv_cache`, `tools`, `embeddings`,
    `rerank`, `ttl`, `gpu_layers`, `threads`, `no_mmap`,
    `n_cpu_moe`/`cpu_moe`, `flags`. `no_mmap` включается явно и по умолчанию
    равен false: текущие сборки llama.cpp отвергают `--no-mmap`; если текущей
    сборке нужно старое поведение, используй
    `flags: ["--load-mode", "none"]`. `engine: strata` — явный выбор для
-   MoE-файлов, ему нужен шаблон `strata_cmd` в `config/defaults.yaml`; см.
-   `docs/ADDING-A-MODEL.ru.md`.
+   MoE-файлов, добавь `family` и `strata_model`; шаблон `strata_cmd` уже есть в
+   `config/defaults.yaml`; см. `docs/ADDING-A-MODEL.ru.md`.
 4. Запусти `refresh`; проверь ID в `GET /v1/models` и через `preflight`.
 
 ## Критерии приёмки

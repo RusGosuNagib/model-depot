@@ -34,10 +34,14 @@ threads: auto
 extra_flags: []
 
 # Optional second engine. A model with `engine: strata` in its overrides.yaml
-# is planned with the MoE placement in fit.py and launched with this template
-# instead of llama-server. The default is empty: such a model stays in the
-# inventory as `unlaunchable` (reason_code strata_cmd_unset) until an operator
-# provides a command that exists in llama-swap's container.
-# Placeholders: {port} {id} {context} {family} {model} {model_dir}
+# is planned with the MoE placement in fit.py and launched through this
+# template instead of llama-server. `strata-serve` and the engine ship in the
+# llama-swap image (docker/strata). The default is empty: such a model stays in
+# the inventory as `unlaunchable` (reason_code strata_cmd_unset) until an
+# operator sets a template.
+# Placeholders: {port} {id} {context} {family} {model} {model_dir} {strata_model}
 # Strata examples and the measurement caveats: docs/ADDING-A-MODEL.md.
-strata_cmd: ""
+strata_cmd: >-
+  env FAMILY={family} MODEL={strata_model} MODEL_PATH={model_dir}
+  CONTEXT={context} STRATA_PRESET={id} STRATA_DATA_DIR=/data/strata
+  STRATA_ARENA_PIN_GIB=10 strata-serve --port {port}

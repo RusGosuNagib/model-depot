@@ -1,0 +1,50 @@
+#!/bin/sh
+# Start a Strata server on ${PORT} and stay in the foreground so llama-swap
+# can own the process. `strata launch` returns once the server is up, so the
+# script waits, watches the engine and stops it when llama-swap asks.
+set -eu
+
+: "${FAMILY:?FAMILY is required}"
+: "${MODEL_PATH:?MODEL_PATH is required}"
+
+# llama-swap requires ${PORT} in cmd and execs the command without a shell, so
+# the port arrives as an argument.
+PORT="${PORT:-}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) PORT="${2:?--port needs a value}"; shift 2 ;;
+    --port=*) PORT="${1#--port=}"; shift ;;
+    *) shift ;;
+  esac
+done
+: "${PORT:?PORT is required}"
+
+PRESET="${STRATA_PRESET:-depot}"
+DATA_DIR="${STRATA_DATA_DIR:-/data/strata}"
+CONTEXT="${CONTEXT:-32768}"
+
+key_args=""
+[ -n "${API_KEY:-}" ] && key_args="--api-key $API_KEY"
+model_args=""
+[ -n "${MODEL:-}" ] && model_args="--model $MODEL"
+
+# shellcheck disable=SC2086
+strata launch --no-tui --access lan --port "$PORT" --data-dir "$DATA_DIR" \
+  --family "$FAMILY" $model_args --model-path "$MODEL_PATH" \
+  --context "$CONTEXT" $key_args \
+  --drafting "${DRAFTING:-off}" --vision "${VISION:-off}" \
+  --save-preset "$PRESET" --yes
+
+cleanup() {
+  strata launch --stop --preset "$PRESET" >/dev/null 2>&1 || true
+}
+trap cleanup TERM INT
+
+while :; do
+  sleep 5
+  if ! strata launch --status --preset "$PRESET" >/dev/null 2>&1; then
+    echo "strata: engine stopped" >&2
+    cleanup
+    exit 1
+  fi
+done

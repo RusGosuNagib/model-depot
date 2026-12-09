@@ -241,13 +241,15 @@ If it asks for a reboot, reboot and log in: the scheduled task resumes. Then:
 2. Keep split shards together. Vision models need `mmproj-*.gguf` alongside.
 3. Add `overrides.yaml` for tools, CPU execution, a fixed context or extra
    flags. Supported keys: `name`, `engine` (`llama|strata`), `family` (Strata
-   family selector), `device` (`auto|gpu|cpu|hybrid`), `context`, `kv_cache`,
+   family selector), `strata_model` (Strata size name, e.g. `UD-IQ4_XS`),
+   `device` (`auto|gpu|cpu|hybrid`), `context`, `kv_cache`,
    `tools`, `embeddings`, `rerank`, `ttl`, `gpu_layers`, `threads`, `no_mmap`,
    `n_cpu_moe`/`cpu_moe`, `flags`. `no_mmap` is opt-in and defaults to false:
    current llama.cpp builds reject `--no-mmap`; use
    `flags: ["--load-mode", "none"]` when a current build needs that behaviour.
-   `engine: strata` is opt-in for MoE files and needs a `strata_cmd` template in
-   `config/defaults.yaml`; see `docs/ADDING-A-MODEL.md`.
+   `engine: strata` is opt-in for MoE files; add `family` and `strata_model`.
+   The `strata_cmd` template ships in `config/defaults.yaml`; see
+   `docs/ADDING-A-MODEL.md`.
 4. Run `refresh`; confirm the ID in `GET /v1/models` and with `preflight`.
 
 ## Acceptance criteria

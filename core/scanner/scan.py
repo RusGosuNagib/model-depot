@@ -59,6 +59,11 @@ DEFAULT_CACHE_FILE = "/data/scan_cache.json"
 # older scanner lacks them and would silently disable MoE placement.
 META_VERSION = 2
 
+# The first Strata start prepares a pack and can take minutes; llama-swap's
+# default health check timeout is 120 s and would fail it. The value is only
+# added to the config when a Strata model is present.
+STRATA_HEALTH_CHECK_TIMEOUT = 1800
+
 # Request/response captures store prompt and completion text. They are opt-in
 # through CAPTURE_BUFFER_MB; a persisted capture database is pruned after
 # CAPTURE_RETENTION_HOURS even if captures were later disabled.
@@ -464,6 +469,10 @@ STRATA_CMD_FAILURES = {
         "the strata_cmd template uses {family}, but overrides.yaml has no family",
         ["add family: qwen (or another Strata family) to overrides.yaml"],
     ),
+    "strata_model_missing": (
+        "the strata_cmd template uses {strata_model}, but overrides.yaml has no strata_model",
+        ["add strata_model: UD-IQ4_XS (a Strata size for this family) to overrides.yaml"],
+    ),
     "strata_cmd_invalid": (
         "the strata_cmd template uses an unsupported placeholder or brace",
         ["fix the strata_cmd template in config/defaults.yaml"],
@@ -505,9 +514,12 @@ def build_strata_cmd(
         "family": str(override.get("family") or "").strip(),
         "model": container_path(entry["main"]),
         "model_dir": container_path(entry["directory"]),
+        "strata_model": str(override.get("strata_model") or "").strip(),
     }
     if "{family}" in template and not values["family"]:
         return "", "strata_family_missing"
+    if "{strata_model}" in template and not values["strata_model"]:
+        return "", "strata_model_missing"
     try:
         return template.format_map(values), ""
     except (KeyError, IndexError, ValueError) as exc:
@@ -614,6 +626,9 @@ def render_config(
     # Let llama-swap auto-detect monitors: sysmon plus nvidia-smi / sysfs /
     # mactop depending on the platform.
     config["performance"] = {"every": "5s"}
+
+    if any(model.get("engine") == "strata" for model in models):
+        config["healthCheckTimeout"] = STRATA_HEALTH_CHECK_TIMEOUT
 
     for model in models:
         if model["verdict"] in {"too_big", "error"} or not model.get("cmd"):
