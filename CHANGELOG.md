@@ -20,6 +20,8 @@ match the version.
   24576.
 - `docker/strata/strata-serve` is forced to LF by `.gitattributes`, so a
   Windows checkout no longer breaks the shebang in the built image.
+- Dashboard refresh timers no longer multiply themselves; Overview, Activity
+  and Metrics keep a single interval instead of spawning one per tick.
 
 ## [0.3.1] - 2026-12-09
 

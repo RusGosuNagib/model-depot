@@ -20,6 +20,8 @@
 - `docker/strata/strata-serve` принудительно хранится с LF через
   `.gitattributes`, поэтому Windows-checkout больше не ломает shebang в
   собранном образе.
+- Таймеры обновления dashboard больше не размножаются; Overview, Activity и
+  Metrics держат один интервал вместо создания нового на каждом тике.
 
 ## [0.3.1] - 2026-12-09
 
