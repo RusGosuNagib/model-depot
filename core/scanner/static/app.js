@@ -55,6 +55,11 @@
     logsTimer = null;
   }
 
+  function resetRefreshTimer() {
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = null;
+  }
+
   async function api(path) {
     const response = await fetch(path, { headers: { Accept: "application/json" }, cache: "no-store" });
     let body = null;
@@ -328,6 +333,7 @@
   }
 
   async function renderOverview() {
+    resetRefreshTimer();
     try {
       const [overview, activity] = await Promise.all([api("/api/overview"), api("/api/activity?limit=10")]);
       updateEngine(overview.engine_reachable);
@@ -393,6 +399,7 @@
   }
 
   async function renderActivity() {
+    resetRefreshTimer();
     try {
       const data = await api("/api/activity?limit=100");
       updateEngine(data.engine_reachable);
@@ -505,6 +512,7 @@
   }
 
   async function renderMetrics() {
+    resetRefreshTimer();
     try {
       const [data, timeline] = await Promise.all([
         api(`/api/charts?range=${encodeURIComponent(chartRange)}`),

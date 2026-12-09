@@ -60,6 +60,9 @@ MAX_TENSOR_COUNT = 200_000
 MAX_TENSOR_DIMS = 8
 # llama.cpp names MoE expert tensors blk.<n>.ffn_{gate,up,down}_exps.weight.
 EXPERT_TENSOR_MARKERS = ("_exps",)
+# Qwen4 keeps a large engram on the SSD; Strata pages it separately from VRAM
+# and RAM. The scanner needs its byte size to keep the fit honest.
+PER_LAYER_TOKEN_EMBD_MARKER = "per_layer_token_embd"
 _SKIPPED = object()
 
 
@@ -159,6 +162,8 @@ def extract(
     tensor_count: int = 0,
     tensor_elements: int = 0,
     expert_elements: int = 0,
+    per_layer_token_embd_elements: int = 0,
+    per_layer_token_embd_bytes: int = 0,
 ) -> dict[str, Any]:
     arch = str(meta.get("general.architecture") or "")
     layers = _as_int(_first(meta, "block_count", arch))
@@ -205,6 +210,8 @@ def extract(
         "tensor_count": tensor_count,
         "tensor_elements": tensor_elements,
         "expert_elements": expert_elements,
+        "per_layer_token_embd_elements": per_layer_token_embd_elements,
+        "per_layer_token_embd_bytes": per_layer_token_embd_bytes,
     }
 
 
@@ -234,6 +241,8 @@ def parse_gguf(path: str | Path) -> dict[str, Any]:
 
         tensor_elements = 0
         expert_elements = 0
+        per_layer_token_embd_elements = 0
+        descriptors: list[tuple[str, int]] = []
         for _ in range(tensor_count):
             name = r.string()
             n_dims = r.u32()
@@ -243,10 +252,42 @@ def parse_gguf(path: str | Path) -> dict[str, Any]:
             for _ in range(n_dims):
                 elements *= r.u64()
             r.u32()  # ggml type, unused for the element share
-            r.u64()  # data offset
+            offset = r.u64()  # data offset, relative to the tensor data section
             tensor_elements += elements
             if any(marker in name for marker in EXPERT_TENSOR_MARKERS):
                 expert_elements += elements
+            if PER_LAYER_TOKEN_EMBD_MARKER in name:
+                per_layer_token_embd_elements += elements
+            descriptors.append((name, offset))
 
-    return extract(meta, tensor_count, tensor_elements, expert_elements)
+        # The tensor data section starts after the descriptor table, aligned to
+        # general.alignment (32 by default). Deriving byte sizes from offsets
+        # keeps this parser independent of the ggml type table.
+        alignment = int(meta.get("general.alignment") or 32)
+        data_start = r.f.tell()
+        if alignment > 1:
+            data_start = (data_start + alignment - 1) // alignment * alignment
+        file_size = Path(path).stat().st_size
+        per_layer_token_embd_bytes = 0
+        previous_offset = 0
+        previous_name = ""
+        # Offsets are relative to data_start and should be monotonic. Sorting
+        # makes the calculation robust to unusual descriptor order.
+        for name, offset in sorted(descriptors, key=lambda item: item[1]):
+            if previous_name and PER_LAYER_TOKEN_EMBD_MARKER in previous_name:
+                per_layer_token_embd_bytes += max(0, offset - previous_offset)
+            previous_name = name
+            previous_offset = offset
+        if previous_name and PER_LAYER_TOKEN_EMBD_MARKER in previous_name:
+            end = max(0, file_size - data_start)
+            per_layer_token_embd_bytes += max(0, end - previous_offset)
+
+    return extract(
+        meta,
+        tensor_count,
+        tensor_elements,
+        expert_elements,
+        per_layer_token_embd_elements,
+        per_layer_token_embd_bytes,
+    )
 

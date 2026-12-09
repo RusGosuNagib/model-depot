@@ -60,6 +60,18 @@ class GgufMetaTests(unittest.TestCase):
         self.assertEqual(meta["tensor_elements"], 8000 + 256 + 128 + 3 * 512)
         self.assertEqual(meta["expert_count"], 8)
 
+    def test_counts_per_layer_token_embd(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "engram.gguf"
+            build_gguf(
+                path,
+                tensors=[("per_layer_token_embd.weight", [100, 2])],
+            )
+            meta = parse_gguf(path)
+
+        self.assertEqual(meta["per_layer_token_embd_elements"], 200)
+        self.assertIn("per_layer_token_embd_bytes", meta)
+
 
 
 if __name__ == "__main__":
