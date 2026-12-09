@@ -59,7 +59,12 @@ services:
     logging: *default-logging
 
   llama-swap:
-    image: ${LLAMA_SWAP_IMAGE:-ghcr.io/mostlygeek/llama-swap:unified-cuda13}
+    build:
+      context: ./docker/strata
+      args:
+        LLAMA_SWAP_IMAGE: ${LLAMA_SWAP_IMAGE:-ghcr.io/mostlygeek/llama-swap:unified-cuda13}
+        STRATA_IMAGE: ${STRATA_IMAGE:-ghcr.io/niko1221/strata:latest-cuda13}
+    image: model-depot/llama-swap:local
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"
     depends_on:
@@ -70,6 +75,7 @@ services:
     volumes:
       - ./config:/etc/llama-swap/config:ro
       - ./config/data:/data
+      - strata_data:/data/strata
       - ${MODELS_DIR:-./models}:/models:ro
     environment:
       LLAMA_SWAP_CONFIG: /etc/llama-swap/config/llama-swap.yaml
@@ -168,3 +174,4 @@ volumes:
   grafana_data:
   loki_data:
   alloy_data:
+  strata_data:

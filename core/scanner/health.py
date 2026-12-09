@@ -192,7 +192,7 @@ def model_readiness(
         }
 
     verdict = str(model.get("verdict") or "")
-    if verdict in {"too_big", "error"}:
+    if verdict in {"too_big", "error", "unlaunchable"}:
         return {
             "model": model_id,
             "ready": False,

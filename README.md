@@ -35,8 +35,10 @@ GGUF files automatically, and exposes metrics and a dashboard.
 - **Filesystem discovery.** Drop a GGUF into `MODELS_DIR/<model-id>/` and it
   appears in `/v1/models` within a minute. No hand-written model list.
 - **Fit by facts, not guesses.** The scanner reads GGUF metadata and real file
-  sizes, computes the KV cache, and picks `gpu`, `cpu` or `too_big` against the
-  machine's actual VRAM/RAM.
+  sizes, computes the KV cache, and picks `gpu`, `cpu`, `streamed` (MoE experts
+  from RAM) or `too_big` against the machine's actual VRAM/RAM.
+- **A second engine, opt-in.** `engine: strata` in `overrides.yaml` hands a
+  mixture-of-experts model to Strata; everything else stays on llama.cpp.
 - **One endpoint.** `http://host:8080/v1`, `/v1/models`, `/ui`, `/running`,
   `/metrics`.
 - **One dashboard.** Open `http://host:9095/` for overview, models, activity,
@@ -263,6 +265,7 @@ See [docs/ADDING-A-MODEL.md](docs/ADDING-A-MODEL.md).
 ```
 core/          OS-neutral: compose, scanner, monitoring, OpenCode config
 platforms/     host adapters: windows / linux / macos
+scripts/       check.py, the local pre-PR check (no hosted CI)
 config/        defaults.yaml (committed), generated files (gitignored)
 docs/          platform matrix, model guide, troubleshooting
 ```
@@ -271,9 +274,10 @@ docs/          platform matrix, model guide, troubleshooting
 
 The current version is stored in [`VERSION`](VERSION); the history is in
 [`CHANGELOG.md`](CHANGELOG.md). Every pull request bumps the SemVer value and
-adds a matching section to both changelog languages. CI rejects a PR that does
-not move the version. There are no git tags or separate release workflow: the
-version file and the changelog section are the release record.
+adds a matching section to both changelog languages.
+`scripts/check.py --base origin/main` rejects a version that did not move.
+There are no git tags or separate release workflow: the version file and the
+changelog section are the release record.
 
 ## License
 
@@ -314,6 +318,7 @@ See [docs/BACKLOG.md](docs/BACKLOG.md) for the full design notes.
 - [docs/INSTALL.md](docs/INSTALL.md) — installation guide for Windows, Linux and macOS.
 - [docs/PLATFORMS.md](docs/PLATFORMS.md) — platform matrix and host adapters.
 - [docs/ADDING-A-MODEL.md](docs/ADDING-A-MODEL.md) — directory layout, overrides.
+- [docs/STRATA-TEST.md](docs/STRATA-TEST.md) — test plan: Strata against llama.cpp on the same files.
 - [docs/MONITORING.md](docs/MONITORING.md) — Prometheus, Grafana, Loki, per-model metrics.
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — OOM, slow loads, tools.
 - [docs/DIAGRAMS.md](docs/DIAGRAMS.md) — architecture diagrams: C4, classes, components, deployment, profiles and behavior.

@@ -69,6 +69,7 @@ def build_preflight(
 
     details = {
         "device": model.get("device"),
+        "engine": model.get("engine", "llama"),
         "context": model.get("context"),
         "ctx_min": model.get("ctx_min", 0),
         "ctx_max": model.get("ctx_max", 0),
@@ -92,8 +93,12 @@ def build_preflight(
     if verdict == "too_big":
         gpu = _strategy(model, "gpu")
         cpu = _strategy(model, "cpu")
+        streamed = _strategy(model, "streamed")
         details["vram_budget_bytes"] = gpu.get("budget_bytes", 0)
         details["ram_budget_bytes"] = cpu.get("budget_bytes", 0)
+        if streamed:
+            details["expert_bytes"] = streamed.get("expert_bytes", 0)
+            details["resident_bytes"] = streamed.get("resident_bytes", 0)
         code = "vram_insufficient" if gpu.get("budget_bytes") else "ram_insufficient"
         need = int(model.get("need_bytes_min") or 0)
         message = (
@@ -101,10 +106,26 @@ def build_preflight(
             f"VRAM budget {_gib(details['vram_budget_bytes'])} GiB and "
             f"RAM budget {_gib(details['ram_budget_bytes'])} GiB"
         )
+        if streamed:
+            message = (
+                f"needs {_gib(streamed.get('resident_bytes', 0))} GiB resident "
+                f"plus {_gib(streamed.get('expert_bytes', 0))} GiB of experts at "
+                f"{details['ctx_min']} tokens; VRAM budget "
+                f"{_gib(details['vram_budget_bytes'])} GiB and RAM budget "
+                f"{_gib(details['ram_budget_bytes'])} GiB"
+            )
         result.update(
             code=code,
             message=message,
             suggestions=suggestions or ["smaller quantization"],
+        )
+        return result
+
+    if verdict == "unlaunchable":
+        result.update(
+            code=str(model.get("reason_code") or "unlaunchable"),
+            message=str(model.get("reason") or "model cannot be launched"),
+            suggestions=suggestions,
         )
         return result
 
@@ -120,8 +141,15 @@ def build_preflight(
         ok=True,
         code="ok",
         message=(
-            f"fits {details['device']} at {details['context']} tokens "
-            f"(context range {details['ctx_min']}-{details['ctx_max']})"
+            (
+                f"streams experts from RAM at {details['context']} tokens "
+                f"(context range {details['ctx_min']}-{details['ctx_max']})"
+            )
+            if verdict == "streamed"
+            else (
+                f"fits {details['device']} at {details['context']} tokens "
+                f"(context range {details['ctx_min']}-{details['ctx_max']})"
+            )
         ),
         suggestions=suggestions,
     )

@@ -1,11 +1,14 @@
 """Minimal GGUF metadata reader.
 
-Reads the header and metadata key/value pairs only. Tensor data is never
-touched. Large arrays (tokenizer vocabularies, merges) are skipped with seeks,
-so parsing a 20 GB model takes milliseconds and constant memory.
+Reads the header, metadata key/value pairs and tensor descriptors. Tensor data
+is never touched. Large arrays (tokenizer vocabularies, merges) are skipped
+with seeks, so parsing a 20 GB model takes milliseconds and constant memory.
 
 Only the fields the scanner needs are extracted: architecture, layer/head
-counts, context length, expert count, chat template presence and pooling.
+counts, context length, expert count, chat template presence, pooling, and the
+share of tensor elements that belong to MoE experts. The element share is
+quantization-agnostic: it is used as an estimate of how much of a file can stay
+in RAM while the rest is paged, not as an exact byte count.
 """
 
 from __future__ import annotations
@@ -53,6 +56,10 @@ _FIXED_SIZE = {
 
 MAX_STRING_BYTES = 64 * 1024 * 1024
 MAX_KV_COUNT = 1_000_000
+MAX_TENSOR_COUNT = 200_000
+MAX_TENSOR_DIMS = 8
+# llama.cpp names MoE expert tensors blk.<n>.ffn_{gate,up,down}_exps.weight.
+EXPERT_TENSOR_MARKERS = ("_exps",)
 _SKIPPED = object()
 
 
@@ -147,7 +154,12 @@ def _as_int(value: Any) -> int | None:
     return None
 
 
-def extract(meta: dict[str, Any]) -> dict[str, Any]:
+def extract(
+    meta: dict[str, Any],
+    tensor_count: int = 0,
+    tensor_elements: int = 0,
+    expert_elements: int = 0,
+) -> dict[str, Any]:
     arch = str(meta.get("general.architecture") or "")
     layers = _as_int(_first(meta, "block_count", arch))
     heads = _as_int(_first(meta, "attention.head_count", arch))
@@ -190,6 +202,9 @@ def extract(meta: dict[str, Any]) -> dict[str, Any]:
         "has_chat_template": chat_template is not None,
         "file_type": meta.get("general.file_type"),
         "metadata_keys": len(meta),
+        "tensor_count": tensor_count,
+        "tensor_elements": tensor_elements,
+        "expert_elements": expert_elements,
     }
 
 
@@ -202,7 +217,9 @@ def parse_gguf(path: str | Path) -> dict[str, Any]:
         version = r.u32()
         if version not in SUPPORTED_VERSIONS:
             raise GGUFFormatError(f"unsupported GGUF version {version}")
-        r.u64()  # tensor count, unused
+        tensor_count = r.u64()
+        if tensor_count > MAX_TENSOR_COUNT:
+            raise GGUFFormatError(f"unreasonable tensor count: {tensor_count}")
         kv_count = r.u64()
         if kv_count > MAX_KV_COUNT:
             raise GGUFFormatError(f"unreasonable metadata count: {kv_count}")
@@ -215,4 +232,21 @@ def parse_gguf(path: str | Path) -> dict[str, Any]:
             if value is not _SKIPPED:
                 meta[key] = value
 
-    return extract(meta)
+        tensor_elements = 0
+        expert_elements = 0
+        for _ in range(tensor_count):
+            name = r.string()
+            n_dims = r.u32()
+            if n_dims > MAX_TENSOR_DIMS:
+                raise GGUFFormatError(f"unreasonable tensor rank: {n_dims}")
+            elements = 1
+            for _ in range(n_dims):
+                elements *= r.u64()
+            r.u32()  # ggml type, unused for the element share
+            r.u64()  # data offset
+            tensor_elements += elements
+            if any(marker in name for marker in EXPERT_TENSOR_MARKERS):
+                expert_elements += elements
+
+    return extract(meta, tensor_count, tensor_elements, expert_elements)
+

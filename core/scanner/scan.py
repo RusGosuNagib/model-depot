@@ -55,6 +55,15 @@ DEFAULT_RESOURCES_FILE = "/config/resources.json"
 DEFAULT_ACTIVITY_DB = "/data/metrics.db"
 DEFAULT_CACHE_FILE = "/data/scan_cache.json"
 
+# Bump when parse_gguf starts returning new fields: cached metadata from an
+# older scanner lacks them and would silently disable MoE placement.
+META_VERSION = 2
+
+# The first Strata start prepares a pack and can take minutes; llama-swap's
+# default health check timeout is 120 s and would fail it. The value is only
+# added to the config when a Strata model is present.
+STRATA_HEALTH_CHECK_TIMEOUT = 1800
+
 # Request/response captures store prompt and completion text. They are opt-in
 # through CAPTURE_BUFFER_MB; a persisted capture database is pruned after
 # CAPTURE_RETENTION_HOURS even if captures were later disabled.
@@ -345,6 +354,9 @@ def load_defaults(path: Path) -> dict[str, Any]:
     data.setdefault("hot_window_seconds", DEFAULT_HOT_WINDOW_SECONDS)
     data.setdefault("threads", "auto")
     data.setdefault("extra_flags", [])
+    if not isinstance(data.get("strata_cmd"), str):
+        data["strata_cmd"] = ""
+    data.setdefault("strata_cmd", "")
     return data
 
 
@@ -448,6 +460,79 @@ def path_size(files: list[Path]) -> tuple[int, int]:
     return size, mtime
 
 
+STRATA_CMD_FAILURES = {
+    "strata_cmd_unset": (
+        "engine: strata needs strata_cmd in config/defaults.yaml",
+        ["set strata_cmd in config/defaults.yaml"],
+    ),
+    "strata_family_missing": (
+        "the strata_cmd template uses {family}, but overrides.yaml has no family",
+        ["add family: qwen (or another Strata family) to overrides.yaml"],
+    ),
+    "strata_model_missing": (
+        "the strata_cmd template uses {strata_model}, but overrides.yaml has no strata_model",
+        ["add strata_model: UD-IQ4_XS (a Strata size for this family) to overrides.yaml"],
+    ),
+    "strata_cmd_invalid": (
+        "the strata_cmd template uses an unsupported placeholder or brace",
+        ["fix the strata_cmd template in config/defaults.yaml"],
+    ),
+}
+
+
+def build_strata_cmd(
+    entry: dict[str, Any],
+    models_root: Path,
+    mount: str,
+    decision: dict[str, Any],
+    override: dict[str, Any],
+    defaults: dict[str, Any],
+) -> tuple[str, str]:
+    """Render the operator-provided Strata command template.
+
+    Returns ``(cmd, error_code)``. The template is opt-in: llama-swap can only
+    spawn what exists in its own container, so the depot does not guess how
+    Strata is installed. Empty or incomplete configuration keeps the model in
+    the inventory as ``unlaunchable`` instead of starting something broken.
+    """
+    template = str(defaults.get("strata_cmd") or "").strip()
+    if not template:
+        return "", "strata_cmd_unset"
+
+    def container_path(path: Path) -> str:
+        root = str(mount).rstrip("/\\")
+        try:
+            rel = path.relative_to(models_root).as_posix()
+        except ValueError:
+            return root
+        return root if rel == "." else f"{root}/{rel}"
+
+    values = {
+        "id": entry["id"],
+        "port": "${PORT}",
+        "context": str(decision["context"]),
+        "family": str(override.get("family") or "").strip(),
+        "model": container_path(entry["main"]),
+        "model_dir": container_path(entry["directory"]),
+        "strata_model": str(override.get("strata_model") or "").strip(),
+    }
+    if "{family}" in template and not values["family"]:
+        return "", "strata_family_missing"
+    if "{strata_model}" in template and not values["strata_model"]:
+        return "", "strata_model_missing"
+    try:
+        return template.format_map(values), ""
+    except (KeyError, IndexError, ValueError) as exc:
+        log_event(
+            "warning",
+            "scan",
+            "strata_cmd_invalid",
+            model=entry["id"],
+            error=str(exc),
+        )
+        return "", "strata_cmd_invalid"
+
+
 def build_cmd(
     entry: dict[str, Any],
     models_root: Path,
@@ -456,7 +541,10 @@ def build_cmd(
     decision: dict[str, Any],
     override: dict[str, Any],
     defaults: dict[str, Any],
-) -> str:
+) -> tuple[str, str]:
+    if str(override.get("engine") or "llama").lower() == "strata":
+        return build_strata_cmd(entry, models_root, mount, decision, override, defaults)
+
     main_rel = entry["main"].relative_to(models_root).as_posix()
     model_path = f"{str(mount).rstrip('/\\')}/{main_rel}"
 
@@ -507,7 +595,7 @@ def build_cmd(
 
     # Required for per-model Prometheus metrics through /upstream/<id>/metrics.
     parts.append("--metrics")
-    return " ".join(parts)
+    return " ".join(parts), ""
 
 
 def render_config(
@@ -539,6 +627,9 @@ def render_config(
     # mactop depending on the platform.
     config["performance"] = {"every": "5s"}
 
+    if any(model.get("engine") == "strata" for model in models):
+        config["healthCheckTimeout"] = STRATA_HEALTH_CHECK_TIMEOUT
+
     for model in models:
         if model["verdict"] in {"too_big", "error"} or not model.get("cmd"):
             continue
@@ -550,6 +641,7 @@ def render_config(
             "metadata": {
                 "model_depot": {
                     "device": model["device"],
+                    "engine": model.get("engine", "llama"),
                     "context": model["context"],
                     "ctx_min": model.get("ctx_min", 0),
                     "ctx_max": model.get("ctx_max", 0),
@@ -624,7 +716,11 @@ def scan_once(
         size, mtime = path_size(entry["files"])
         cache_key = str(entry["main"])
         cached = cache.get(cache_key) or {}
-        if cached.get("mtime") == mtime and cached.get("size") == size:
+        if (
+            cached.get("v") == META_VERSION
+            and cached.get("mtime") == mtime
+            and cached.get("size") == size
+        ):
             meta = cached.get("meta") or {}
             meta_error = cached.get("error")
         else:
@@ -642,7 +738,13 @@ def scan_once(
                     path=str(entry["main"]),
                     error=str(exc),
                 )
-        cache_next[cache_key] = {"mtime": mtime, "size": size, "meta": meta, "error": meta_error}
+        cache_next[cache_key] = {
+            "v": META_VERSION,
+            "mtime": mtime,
+            "size": size,
+            "meta": meta,
+            "error": meta_error,
+        }
 
         model_id = entry["id"]
         if model_id in used_ids:
@@ -660,6 +762,7 @@ def scan_once(
 
         if meta_error:
             decision = {
+                "engine": "llama",
                 "device": "error",
                 "context": 0,
                 "kv_bytes": 0,
@@ -679,26 +782,41 @@ def scan_once(
             cmd = ""
         else:
             decision = fit_model(meta, size, resources, defaults, override)
-            cmd = (
-                build_cmd(entry, models_root, mount, binary, decision, override, defaults)
-                if decision["verdict"] not in {"too_big", "error"}
-                else ""
-            )
+            cmd, cmd_error = ("", "")
+            if decision["verdict"] not in {"too_big", "error", "unlaunchable"}:
+                cmd, cmd_error = build_cmd(
+                    entry, models_root, mount, binary, decision, override, defaults
+                )
+                if cmd_error:
+                    reason, suggestions = STRATA_CMD_FAILURES.get(
+                        cmd_error, (cmd_error, [])
+                    )
+                    decision = {
+                        **decision,
+                        "device": "unlaunchable",
+                        "verdict": "unlaunchable",
+                        "reason": reason,
+                        "reason_code": cmd_error,
+                        "suggestions": suggestions,
+                    }
 
         range_text = (
             f" ({decision['ctx_min']}-{decision['ctx_max']})"
             if decision["ctx_max"]
             else ""
         )
+        engine = str(decision.get("engine") or "llama")
+        engine_text = " | strata" if engine == "strata" else ""
         description = (
             f"{quant or '?'} | {size / GIB:.1f} GiB | {decision['device']} | "
-            f"ctx {decision['context']}{range_text} | {decision['verdict']}"
+            f"ctx {decision['context']}{range_text} | {decision['verdict']}{engine_text}"
         )
         models.append(
             {
                 "id": model_id,
                 "name": name,
                 "description": description,
+                "engine": engine,
                 "source": str(entry["main"]),
                 "size_bytes": size,
                 "quant": quant,

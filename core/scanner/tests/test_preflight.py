@@ -97,6 +97,75 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(result["code"], "engine_unavailable")
         self.assertTrue(result["suggestions"])
 
+    def test_streamed_model_is_ok(self) -> None:
+        result = build_preflight(
+            model(
+                engine="strata",
+                verdict="streamed",
+                device="streamed",
+                context=131072,
+                ctx_max=131072,
+                reason_code="fits_streamed_experts",
+                strategies=[
+                    {"device": "gpu", "budget_bytes": 15 * GIB, "fits": False},
+                    {
+                        "device": "streamed",
+                        "budget_bytes": 15 * GIB,
+                        "fits": True,
+                        "expert_bytes": 56 * GIB,
+                        "resident_bytes": 14 * GIB,
+                    },
+                    {"device": "cpu", "budget_bytes": 62 * GIB, "fits": False},
+                ],
+            ),
+            "demo",
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["code"], "ok")
+        self.assertEqual(result["details"]["engine"], "strata")
+        self.assertIn("experts from RAM", result["message"])
+
+    def test_unlaunchable_reports_the_reason(self) -> None:
+        result = build_preflight(
+            model(
+                engine="strata",
+                verdict="unlaunchable",
+                device="unlaunchable",
+                reason="engine: strata needs strata_cmd in config/defaults.yaml",
+                reason_code="strata_cmd_unset",
+                suggestions=["set strata_cmd in config/defaults.yaml"],
+            ),
+            "demo",
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["code"], "strata_cmd_unset")
+        self.assertIn("strata_cmd", result["message"])
+        self.assertEqual(http_status(result["code"]), 409)
+
+    def test_streamed_refusal_reports_expert_bytes(self) -> None:
+        result = build_preflight(
+            model(
+                engine="strata",
+                verdict="too_big",
+                need_bytes_min=150 * GIB,
+                strategies=[
+                    {"device": "gpu", "budget_bytes": 15 * GIB, "fits": False},
+                    {
+                        "device": "streamed",
+                        "budget_bytes": 15 * GIB,
+                        "fits": False,
+                        "expert_bytes": 120 * GIB,
+                        "resident_bytes": 30 * GIB,
+                    },
+                    {"device": "cpu", "budget_bytes": 62 * GIB, "fits": False},
+                ],
+            ),
+            "demo",
+        )
+        self.assertEqual(result["code"], "vram_insufficient")
+        self.assertEqual(result["details"]["expert_bytes"], 120 * GIB)
+        self.assertIn("experts", result["message"])
+
     def test_http_status(self) -> None:
         self.assertEqual(http_status("ok"), 200)
         self.assertEqual(http_status("model_missing"), 404)

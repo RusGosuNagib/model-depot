@@ -155,6 +155,101 @@ def _pick_context(candidates: list[int], ctx_max: int, min_context: int) -> int:
     return min_context
 
 
+def expert_share(meta: dict[str, Any]) -> float:
+    """Share of tensor elements that belong to MoE experts.
+
+    ``parse_gguf`` counts elements per tensor, so the result is independent of
+    the quantization used by each tensor. It is an estimate for placement, not
+    an exact byte count.
+    """
+    total = int(meta.get("tensor_elements") or 0)
+    experts = int(meta.get("expert_elements") or 0)
+    if total <= 0 or experts <= 0:
+        return 0.0
+    return min(1.0, experts / total)
+
+
+def _streamed_strategy(
+    meta: dict[str, Any],
+    size_bytes: int,
+    vram_budget: int,
+    ram_budget: int,
+    overhead_bytes: int,
+    kv_type: str,
+    min_context: int,
+    max_context: int,
+) -> dict[str, Any]:
+    """MoE placement for an engine that pages experts from RAM.
+
+    Shared weights and the KV cache stay in VRAM; expert weights are read from
+    system RAM. This is the only placement that lets a model larger than VRAM
+    run, and it is only offered when the file actually contains expert tensors.
+    """
+    share = expert_share(meta)
+    expert_bytes = int(int(size_bytes) * share)
+    resident_bytes = int(size_bytes) - expert_bytes
+    per_token = kv_bytes(meta, 1, kv_type)
+    need_min = resident_bytes + kv_bytes(meta, min_context, kv_type) + int(overhead_bytes)
+    total_budget = vram_budget + ram_budget if vram_budget and ram_budget else 0
+
+    strategy: dict[str, Any] = {
+        "device": "streamed",
+        "auto": False,
+        "budget_bytes": vram_budget,
+        "fits": False,
+        "ctx_min": min_context,
+        "ctx_max": 0,
+        "need_bytes_min": need_min,
+        "need_bytes_max": 0,
+        "reason_code": "no_expert_weights",
+        "expert_bytes": expert_bytes,
+        "resident_bytes": resident_bytes,
+        "ram_need_bytes": expert_bytes,
+    }
+
+    if not share:
+        return strategy
+    if not vram_budget:
+        strategy["reason_code"] = "no_accelerator"
+        return strategy
+    if not ram_budget:
+        strategy["reason_code"] = "no_ram_budget"
+        return strategy
+
+    room = vram_budget - resident_bytes - int(overhead_bytes)
+    ctx_max = min(max_context, room // per_token) if room > 0 and per_token else 0
+    if total_budget and (
+        int(size_bytes) + kv_bytes(meta, max(1, ctx_max), kv_type) > total_budget
+    ):
+        room_total = total_budget - int(size_bytes)
+        ctx_max = (
+            min(ctx_max, room_total // per_token)
+            if room_total > 0 and per_token
+            else 0
+        )
+    ctx_max = max(0, int(ctx_max))
+
+    strategy["ctx_max"] = ctx_max
+    if ctx_max < min_context:
+        fits_total = bool(
+            total_budget
+            and int(size_bytes) + kv_bytes(meta, min_context, kv_type) <= total_budget
+        )
+        strategy["reason_code"] = (
+            "insufficient_vram"
+            if room > 0 and fits_total
+            else "insufficient_total_memory"
+        )
+        return strategy
+
+    strategy.update(
+        fits=True,
+        reason_code="fits_streamed_experts",
+        need_bytes_max=resident_bytes + kv_bytes(meta, ctx_max, kv_type) + int(overhead_bytes),
+    )
+    return strategy
+
+
 def _dedupe(values: list[str]) -> list[str]:
     seen: set[str] = set()
     result = []
@@ -271,50 +366,76 @@ def fit_model(
     if requested not in {"auto", "gpu", "cpu", "hybrid"}:
         requested = "auto"
 
+    engine = str(override.get("engine") or "llama").lower()
+    if engine not in {"llama", "strata"}:
+        engine = "llama"
+    if engine == "strata" and requested in {"hybrid", "cpu"}:
+        # Strata has no CPU-only path: placement comes from VRAM and the
+        # expert share, so a forced device would only hide a working model.
+        requested = "auto"
+
     candidates = _context_candidates(max_context, min_context)
 
     gpu_budget = vram_budget
     cpu_budget = ram_budget
     hybrid_budget = vram_budget + ram_budget if vram_budget and ram_budget else 0
 
-    strategies = [
-        _strategy(
-            "gpu",
-            gpu_budget,
-            meta,
-            size_bytes,
-            overhead,
-            kv_type,
-            min_context,
-            max_context,
-            "no_accelerator",
-            "insufficient_vram",
-        ),
-        _strategy(
-            "hybrid",
-            hybrid_budget,
-            meta,
-            size_bytes,
-            overhead,
-            kv_type,
-            min_context,
-            max_context,
-            "no_accelerator",
-            "insufficient_total_memory",
-        ),
-        _strategy(
-            "cpu",
-            cpu_budget,
-            meta,
-            size_bytes,
-            overhead,
-            kv_type,
-            min_context,
-            max_context,
-            "no_ram_budget",
-            "insufficient_ram",
-        ),
-    ]
+    gpu_strategy = _strategy(
+        "gpu",
+        gpu_budget,
+        meta,
+        size_bytes,
+        overhead,
+        kv_type,
+        min_context,
+        max_context,
+        "no_accelerator",
+        "insufficient_vram",
+    )
+    cpu_strategy = _strategy(
+        "cpu",
+        cpu_budget,
+        meta,
+        size_bytes,
+        overhead,
+        kv_type,
+        min_context,
+        max_context,
+        "no_ram_budget",
+        "insufficient_ram",
+    )
+    if engine == "strata":
+        strategies = [
+            gpu_strategy,
+            _streamed_strategy(
+                meta,
+                size_bytes,
+                vram_budget,
+                ram_budget,
+                overhead,
+                kv_type,
+                min_context,
+                max_context,
+            ),
+            cpu_strategy,
+        ]
+    else:
+        strategies = [
+            gpu_strategy,
+            _strategy(
+                "hybrid",
+                hybrid_budget,
+                meta,
+                size_bytes,
+                overhead,
+                kv_type,
+                min_context,
+                max_context,
+                "no_accelerator",
+                "insufficient_total_memory",
+            ),
+            cpu_strategy,
+        ]
     by_device = {item["device"]: item for item in strategies}
 
     def result(
@@ -324,15 +445,19 @@ def fit_model(
         reason: str,
         reason_code: str,
         strategy: dict[str, Any],
+        vram_need: int | None = None,
+        ram_need: int | None = None,
+        suggestions: list[str] | None = None,
     ) -> dict[str, Any]:
         kv = kv_bytes(meta, context, kv_type)
         need = int(size_bytes) + kv + overhead
         return {
+            "engine": engine,
             "device": device,
             "context": context,
             "kv_bytes": kv,
-            "vram_need_bytes": need,
-            "ram_need_bytes": need,
+            "vram_need_bytes": need if vram_need is None else int(vram_need),
+            "ram_need_bytes": need if ram_need is None else int(ram_need),
             "verdict": verdict,
             "reason": reason,
             "reason_code": reason_code,
@@ -341,7 +466,33 @@ def fit_model(
             "need_bytes_min": strategy["need_bytes_min"],
             "need_bytes_max": strategy["need_bytes_max"],
             "budget_bytes": strategy["budget_bytes"],
-            "suggestions": [],
+            "suggestions": list(suggestions or []),
+            "strategies": strategies,
+        }
+
+    if engine == "strata" and expert_share(meta) <= 0:
+        return {
+            "engine": engine,
+            "device": "unlaunchable",
+            "context": min_context,
+            "kv_bytes": kv_bytes(meta, min_context, kv_type),
+            "vram_need_bytes": int(size_bytes) + kv_bytes(meta, min_context, kv_type) + overhead,
+            "ram_need_bytes": int(size_bytes) + kv_bytes(meta, min_context, kv_type) + overhead,
+            "verdict": "unlaunchable",
+            "reason": (
+                "engine: strata needs a mixture-of-experts model; "
+                "this file has no expert tensors"
+            ),
+            "reason_code": "strata_requires_moe",
+            "ctx_min": min_context,
+            "ctx_max": 0,
+            "need_bytes_min": _need(meta, size_bytes, min_context, kv_type, overhead),
+            "need_bytes_max": 0,
+            "budget_bytes": 0,
+            "suggestions": [
+                "remove engine: strata to serve this model through llama.cpp",
+                "use an MoE model that Strata supports",
+            ],
             "strategies": strategies,
         }
 
@@ -360,8 +511,31 @@ def fit_model(
             gpu,
         )
 
+    streamed = by_device.get("streamed")
+    if (
+        engine == "strata"
+        and streamed is not None
+        and requested in {"auto", "gpu"}
+        and streamed["fits"]
+    ):
+        context = _pick_context(candidates, streamed["ctx_max"], min_context)
+        return result(
+            context,
+            "streamed",
+            "streamed",
+            f"streams experts from RAM, context up to {streamed['ctx_max']} tokens",
+            "fits_streamed_experts",
+            streamed,
+            vram_need=(
+                streamed["resident_bytes"]
+                + kv_bytes(meta, context, kv_type)
+                + overhead
+            ),
+            ram_need=streamed["expert_bytes"],
+        )
+
     cpu = by_device["cpu"]
-    if requested in {"auto", "cpu"} and cpu["fits"]:
+    if engine != "strata" and requested in {"auto", "cpu"} and cpu["fits"]:
         context = _pick_context(candidates, cpu["ctx_max"], min_context)
         if requested == "cpu":
             return result(
@@ -387,8 +561,8 @@ def fit_model(
 
     # Hybrid is opt-in: without per-layer sizes the estimate can only promise
     # that the total memory is large enough, not that the split is safe.
-    hybrid = by_device["hybrid"]
-    if requested == "hybrid" and hybrid["fits"]:
+    hybrid = by_device.get("hybrid")
+    if hybrid is not None and requested == "hybrid" and hybrid["fits"]:
         context = _pick_context(candidates, hybrid["ctx_max"], min_context)
         return result(
             context,
@@ -402,6 +576,7 @@ def fit_model(
     fallback_context = min_context
     kv = kv_bytes(meta, fallback_context, kv_type)
     return {
+        "engine": engine,
         "device": "too_big",
         "context": fallback_context,
         "kv_bytes": kv,

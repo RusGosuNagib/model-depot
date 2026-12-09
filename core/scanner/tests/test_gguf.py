@@ -36,6 +36,31 @@ class GgufMetaTests(unittest.TestCase):
             with self.assertRaises(GGUFFormatError):
                 parse_gguf(path)
 
+    def test_counts_expert_tensor_elements(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "moe.gguf"
+            build_gguf(
+                path,
+                expert_count=8,
+                tensors=[
+                    ("token_embd.weight", [1000, 8]),
+                    ("blk.0.attn_q.weight", [16, 16]),
+                    ("blk.0.ffn_gate_exps.weight", [8, 16, 4]),
+                    ("blk.0.ffn_up_exps.weight", [8, 16, 4]),
+                    ("blk.0.ffn_down_exps.weight", [8, 16, 4]),
+                    ("blk.0.ffn_gate_inp.weight", [16, 8]),
+                ],
+            )
+            meta = parse_gguf(path)
+
+        # The element share ignores quantization on purpose: 8000 embedding +
+        # 256 attention + 128 router elements, and three 512-element experts.
+        self.assertEqual(meta["tensor_count"], 6)
+        self.assertEqual(meta["expert_elements"], 3 * 512)
+        self.assertEqual(meta["tensor_elements"], 8000 + 256 + 128 + 3 * 512)
+        self.assertEqual(meta["expert_count"], 8)
+
+
 
 if __name__ == "__main__":
     unittest.main()

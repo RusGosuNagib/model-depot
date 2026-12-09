@@ -180,8 +180,8 @@
   }
 
   function verdictClass(verdict) {
-    if (verdict === "fits" || verdict === "forced") return "ok";
-    if (verdict === "too_big" || verdict === "error") return "bad";
+    if (verdict === "fits" || verdict === "forced" || verdict === "streamed") return "ok";
+    if (verdict === "too_big" || verdict === "error" || verdict === "unlaunchable") return "bad";
     return "unknown";
   }
 
@@ -786,7 +786,7 @@
         return;
       }
       const running = new Map((data.running || []).map((item) => [item.model, item]));
-      const inventory = (models.models || []).filter((model) => model.verdict !== "too_big" && model.verdict !== "error");
+      const inventory = (models.models || []).filter((model) => model.verdict !== "too_big" && model.verdict !== "error" && model.verdict !== "unlaunchable");
       const profileState = data.profiles || {};
       const profiles = profileState.profiles || [];
       const active = profileState.active || null;
@@ -1201,7 +1201,7 @@
     try {
       const data = await api("/api/models");
       updateEngine(data.engine_reachable);
-      const models = (data.models || []).filter((model) => model.verdict !== "too_big" && model.verdict !== "error");
+      const models = (data.models || []).filter((model) => model.verdict !== "too_big" && model.verdict !== "error" && model.verdict !== "unlaunchable");
       if (!models.length) {
         app.replaceChildren(
           pageHead("Playground", "Text chat through llama-swap"),

@@ -37,8 +37,10 @@
   `MODELS_DIR/<model-id>/` — и он появится в `/v1/models` в течение минуты.
   Списка моделей, написанного руками, нет.
 - **Подбор по фактам, а не по догадкам.** Сканер читает метаданные GGUF и
-  реальные размеры файлов, считает KV-кэш и выбирает `gpu`, `cpu` или
-  `too_big` относительно фактических VRAM/RAM машины.
+  реальные размеры файлов, считает KV-кэш и выбирает `gpu`, `cpu`, `streamed`
+  (эксперты MoE из RAM) или `too_big` относительно фактических VRAM/RAM машины.
+- **Второй движок, по выбору.** `engine: strata` в `overrides.yaml` отдаёт
+  MoE-модель движку Strata; остальные остаются на llama.cpp.
 - **Один эндпоинт.** `http://host:8080/v1`, `/v1/models`, `/ui`, `/running`,
   `/metrics`.
 - **Один дашборд.** Открой `http://host:9095/`: обзор, модели, Activity,
@@ -265,6 +267,7 @@ ttl: 1800
 ```
 core/          не зависит от ОС: compose, сканер, мониторинг, конфиг OpenCode
 platforms/     адаптеры хоста: windows / linux / macos
+scripts/       check.py — локальная проверка перед PR (CI нет)
 config/        defaults.yaml (в git), сгенерированные файлы (в .gitignore)
 docs/          матрица платформ, гайд по моделям, troubleshooting
 ```
@@ -273,9 +276,10 @@ docs/          матрица платформ, гайд по моделям, tr
 
 Текущая версия хранится в [`VERSION`](VERSION); история — в
 [`CHANGELOG.ru.md`](CHANGELOG.ru.md). Каждый pull request поднимает значение
-SemVer и добавляет совпадающий раздел в оба языка changelog. CI отклоняет PR,
-в котором версия не изменилась. Git-тегов и отдельного release-workflow нет:
-версия и раздел changelog — это и есть запись о релизе.
+SemVer и добавляет совпадающий раздел в оба языка changelog.
+`scripts/check.py --base origin/main` падает, если версия не выросла.
+Git-тегов и отдельного release-workflow нет: версия и раздел changelog — это и
+есть запись о релизе.
 
 ## Лицензия
 
@@ -316,6 +320,7 @@ llama-swap, `keep_alive` у Ollama).
 - [docs/INSTALL.ru.md](docs/INSTALL.ru.md) — гайд по установке для Windows, Linux и macOS.
 - [docs/PLATFORMS.ru.md](docs/PLATFORMS.ru.md) — матрица платформ и адаптеры хоста.
 - [docs/ADDING-A-MODEL.ru.md](docs/ADDING-A-MODEL.ru.md) — структура папок и overrides.
+- [docs/STRATA-TEST.ru.md](docs/STRATA-TEST.ru.md) — план теста: Strata против llama.cpp на одних файлах.
 - [docs/MONITORING.ru.md](docs/MONITORING.ru.md) — Prometheus, Grafana, Loki, per-model метрики.
 - [docs/TROUBLESHOOTING.ru.md](docs/TROUBLESHOOTING.ru.md) — OOM, медленная загрузка, инструменты.
 - [docs/DIAGRAMS.ru.md](docs/DIAGRAMS.ru.md) — диаграммы архитектуры: C4, классы, компоненты, развёртывание, профили и поведение.

@@ -41,8 +41,9 @@
    промптов и ответов. Включай их только с `CAPTURE_BUFFER_MB` и
    `CAPTURE_RETENTION_HOURS`, а после отладки выключай.
 10. **Поднимай версию и changelog перед каждым PR.** Обновляй `VERSION` и
-    добавляй соответствующий раздел в `CHANGELOG.md` и `CHANGELOG.ru.md`. CI
-    отклоняет PR, в котором версия не изменилась.
+    добавляй соответствующий раздел в `CHANGELOG.md` и `CHANGELOG.ru.md`.
+    `python3 scripts/check.py --base origin/main` падает, если версия не
+    выросла.
 
 ## Двуязычная документация
 
@@ -57,6 +58,7 @@
 | `AGENTS.md` | `AGENTS.ru.md` |
 | `docs/PLATFORMS.md` | `docs/PLATFORMS.ru.md` |
 | `docs/ADDING-A-MODEL.md` | `docs/ADDING-A-MODEL.ru.md` |
+| `docs/STRATA-TEST.md` | `docs/STRATA-TEST.ru.md` |
 | `docs/MONITORING.md` | `docs/MONITORING.ru.md` |
 | `docs/TROUBLESHOOTING.md` | `docs/TROUBLESHOOTING.ru.md` |
 | `docs/BACKLOG.md` | `docs/BACKLOG.ru.md` |
@@ -78,17 +80,18 @@ request подними его и добавь `## [x.y.z] - YYYY-MM-DD` перв
 - MAJOR: ломающее изменение API, конфигурации или раскладки на диске.
 
 `core/scanner/tests/test_version.py` падает, если последний раздел changelog не
-совпадает с `VERSION`. CI-job `version` отклоняет pull request, где `VERSION`
+совпадает с `VERSION`. `scripts/check.py --base <ref>` падает, если `VERSION`
 не больше, чем в базовой ветке. Версия и раздел changelog — это и есть запись
 о релизе; не создавай для них git-теги и отдельный release-workflow.
 
 ## Договорённости
 
 - Работай в ветке и открывай PR; не пушь в `main`.
-- Перед PR прогони проверки из цикла разработки ниже. CI запускает только
-  unit-тесты, проверку версии/changelog, валидацию YAML/JSON, shellcheck,
-  compose config, сборку образа control и парсинг PowerShell. CI не поднимает
-  стек, не загружает модель и не трогает GPU.
+- Перед PR запусти `python3 scripts/check.py`: добавь `--base origin/main` для
+  сравнения версий и `--image` для сборки образа control. Хостингового CI нет;
+  скрипт гоняет unit-тесты, проверку версии/changelog, валидацию YAML/JSON,
+  синтаксис JavaScript и shell, shellcheck, compose config и парсинг
+  PowerShell. Он не поднимает стек, не загружает модель и не трогает GPU.
 - Держи `*.sh`, `*.ps1`, YAML и JSON в LF. `.gitattributes` это обеспечивает;
   CRLF-скрипты падают в контейнере с `\r: command not found`.
 
@@ -123,10 +126,16 @@ request подними его и добавь `## [x.y.z] - YYYY-MM-DD` перв
   PowerShell 5.1; `bootstrap.ps1` перезапускает себя через UAC.
 - `config/defaults.yaml` — закоммиченная политика. Всё остальное в `config/` —
   результат работы рантайма. `evals/` — отдельный Node/Playwright-бенчмарк
-  моделей; он не входит ни в control-сервис, ни в CI-набор тестов.
+  моделей; он не входит ни в control-сервис, ни в предPR-проверку.
 - `compose.yaml` плюс `compose.nvidia.yaml`/`compose.amd.yaml`; мониторинг —
   профиль `monitoring`. `opencode/opencode.jsonc` — статический шаблон
   провайдера: обновляй список моделей после `refresh`.
+- `scripts/check.py` — локальная проверка перед PR. Заменяет хостинговый
+  workflow: unit-тесты, байт-компиляция, валидация YAML/JSON, синтаксис
+  JavaScript и shell, shellcheck, compose config и парсинг PowerShell;
+  `--image` дополнительно собирает образ control, `--base <ref>` сравнивает
+  `VERSION` с веткой. `scripts/bench_endpoint.py` измеряет prefill, TTFT и
+  декод для `docs/STRATA-TEST.ru.md` на любом OpenAI-совместимом эндпоинте.
 - `VERSION` и `CHANGELOG.md`/`CHANGELOG.ru.md` — версия релиза репозитория и её
   двуязычная история; поднимай их перед каждым PR.
 
@@ -137,20 +146,15 @@ request подними его и добавь `## [x.y.z] - YYYY-MM-DD` перв
 ## Цикл разработки
 
 ```bash
-python3 -m unittest discover -s core/scanner/tests -t core/scanner -v
+python3 scripts/check.py                  # что есть на этой машине
+python3 scripts/check.py --base origin/main
+python3 scripts/check.py --image           # ещё и сборка образа control
 cd core/scanner && python3 -m unittest tests.test_fit.FitTests.test_fits_gpu -v
-python3 -m py_compile core/scanner/scan.py core/scanner/webui.py \
-  core/scanner/gateway.py core/scanner/fit.py core/scanner/preflight.py \
-  core/scanner/gguf_meta.py core/scanner/health.py core/scanner/logutil.py \
-  core/scanner/lifecycle.py
-node --check core/scanner/static/app.js
-bash -n platforms/linux/*.sh
-shellcheck platforms/linux/*.sh
-node --check evals/run.mjs
-node --check evals/acceptance/3d-print-quote.mjs
 ```
 
-Конфига форматтера или линтера для Python нет; не придумывай его.
+На Windows — `python scripts\check.py`. В конце скрипт перечисляет пропущенные
+инструменты, поэтому машина без Docker, Node или shellcheck всё равно прогонит
+Python-тесты. Конфига форматтера или линтера для Python нет; не придумывай его.
 
 ## Как идёт скан и запрос
 
@@ -246,13 +250,17 @@ Suggestions выводятся из fit; ничего не загружаетс�
 1. Положи GGUF в `MODELS_DIR/<model-id>/`. Одна модель на директорию.
 2. Split-шарды держи вместе. Для vision-модели нужен `mmproj-*.gguf` рядом.
 3. Добавь `overrides.yaml` для инструментов, CPU, фиксированного контекста или
-   дополнительных флагов. Поддерживаемые ключи: `name`, `device`
+   дополнительных флагов. Поддерживаемые ключи: `name`, `engine`
+   (`llama|strata`), `family` (селектор семейства Strata), `strata_model` (имя
+   размера Strata, например `UD-IQ4_XS`), `device`
    (`auto|gpu|cpu|hybrid`), `context`, `kv_cache`, `tools`, `embeddings`,
    `rerank`, `ttl`, `gpu_layers`, `threads`, `no_mmap`,
    `n_cpu_moe`/`cpu_moe`, `flags`. `no_mmap` включается явно и по умолчанию
    равен false: текущие сборки llama.cpp отвергают `--no-mmap`; если текущей
    сборке нужно старое поведение, используй
-   `flags: ["--load-mode", "none"]`.
+   `flags: ["--load-mode", "none"]`. `engine: strata` — явный выбор для
+   MoE-файлов, добавь `family` и `strata_model`; шаблон `strata_cmd` уже есть в
+   `config/defaults.yaml`; см. `docs/ADDING-A-MODEL.ru.md`.
 4. Запусти `refresh`; проверь ID в `GET /v1/models` и через `preflight`.
 
 ## Критерии приёмки
