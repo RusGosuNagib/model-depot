@@ -61,8 +61,17 @@ The bootstrap performs these steps:
 6. Adds a firewall rule for the API port.
 7. Installs `windows_exporter` for host metrics when `-InstallHostExporter` is
    passed.
-8. Builds the control image, renders the first config, starts the stack and
-   creates desktop shortcuts.
+8. Builds the control image and the llama-swap image — llama-server plus the
+   Strata engine — renders the first config, starts the stack and creates
+   desktop shortcuts.
+
+The llama-swap image is built locally from `docker/strata`, so the first start
+downloads both base images and takes a few minutes longer than a pull. The
+digest pinned in `.env` must be a llama.cpp build newer than the 0.2.x one,
+otherwise Qwen4 does not load; a fresh bootstrap resolves the current tag, and
+an existing install can rerun the bootstrap or edit `LLAMA_SWAP_IMAGE`. Strata
+adds the `strata_data` volume: the first start of a Strata model prepares a
+pack there (5–8 minutes on a bind mount) and later starts reuse it.
 
 A reboot may be required. The script registers the `Model-Depot-Bootstrap`
 scheduled task and resumes after sign-in. If it does not resume, run the same
