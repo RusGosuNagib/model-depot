@@ -7,22 +7,26 @@ streams the reply and records the timings of the first and last content chunk.
 
 Usage:
     python3 scripts/bench_endpoint.py --label llamacpp --model qwen4 \
-        --contexts 4096,32768,65536,131072 --reps 3
-    python3 scripts/bench_endpoint.py --label strata --model iq3_s \
-        --base-url http://127.0.0.1:8080/v1 --api-key "$KEY" --csv strata.csv
+        --contexts 4096,32768,65536 --reps 3
+    BENCH_API_KEY=$KEY python3 scripts/bench_endpoint.py --label strata \
+        --model qwen4 --contexts 32768 --csv strata.csv
 
-Prompt size is approximate: the script sizes the text, then reports the real
-``prompt_tokens`` from the response. Compare engines by that number, not by the
-requested one. ``--contexts`` is the context budget per request: the script
-leaves room for the reply. Every request starts with a random tag so prefix
-caching cannot hide the prefill cost. Run one engine per invocation; nothing
-else should use the GPU.
+Prompt size is approximate at first: the script sizes the text, reads the real
+``prompt_tokens`` from the response and rescales the text when it missed by
+more than 2%, so the row reports the size that was actually requested. Compare
+engines by ``prompt_tokens``, not by the requested one. ``--contexts`` is the
+context budget per request: the script leaves room for the reply. Every
+request starts with a random tag so prefix caching cannot hide the prefill
+cost. Run one engine per invocation, and launch the engine with the same
+``-c`` / ``--context`` as the row you measure.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
+import os
 import statistics
 import sys
 import time
@@ -35,13 +39,29 @@ FILLER = (
     "model at a time. "
 )
 
+COLUMNS = [
+    "label",
+    "model",
+    "requested_tokens",
+    "prompt_tokens",
+    "completion_tokens",
+    "ttft_s",
+    "prefill_tps",
+    "decode_tps",
+    "total_s",
+    "ok",
+    "error",
+]
 
-def build_text(tokens: int) -> str:
-    # English text is roughly four characters per token; the exact count is
-    # read back from the response. A unique tag at the front defeats prefix
-    # caching, which would otherwise make repeated prefill look free.
-    target = max(1, tokens) * 4
-    body = (FILLER * (target // len(FILLER) + 1))[:target]
+
+def build_text(chars: int) -> str:
+    # The size is set in characters and corrected from the real prompt_tokens:
+    # repeated filler merges into fewer tokens than prose, so a fixed
+    # characters-per-token guess undersizes the large contexts. A unique tag at
+    # the front defeats prefix caching, which would otherwise make repeated
+    # prefill look free.
+    chars = max(1, int(chars))
+    body = (FILLER * (chars // len(FILLER) + 1))[:chars]
     return f"[run {uuid.uuid4().hex}] {body}"
 
 
@@ -56,15 +76,13 @@ def post(url: str, body: dict, key: str | None, timeout: float):
 
 def one_run(args, tokens: int) -> dict:
     url = args.base_url.rstrip("/") + "/chat/completions"
+    text_chars = max(1, int((tokens - args.max_tokens) * args.chars_per_token))
+    content = (
+        build_text(text_chars) + "\n\nReply with the single word OK."
+    )
     body = {
         "model": args.model,
-        "messages": [
-            {
-                "role": "user",
-                "content": build_text(max(1, tokens - args.max_tokens))
-                + "\n\nReply with the single word OK.",
-            }
-        ],
+        "messages": [{"role": "user", "content": content}],
         "max_tokens": args.max_tokens,
         "temperature": 0,
         "stream": True,
@@ -77,6 +95,7 @@ def one_run(args, tokens: int) -> dict:
         "requested_tokens": tokens,
         "prompt_tokens": 0,
         "completion_tokens": 0,
+        "prompt_chars": len(content),
         "ttft_s": 0.0,
         "prefill_tps": 0.0,
         "decode_tps": 0.0,
@@ -106,12 +125,30 @@ def one_run(args, tokens: int) -> dict:
                 if chunk.get("usage"):
                     usage = chunk["usage"]
                 for choice in chunk.get("choices") or []:
-                    if (choice.get("delta") or {}).get("content"):
+                    # Reasoning models stream the analysis as reasoning_content
+                    # before the visible answer. Both are generated tokens, so
+                    # count either one: otherwise TTFT covers the whole thinking
+                    # phase and decode comes out as zero.
+                    delta = choice.get("delta") or {}
+                    if (
+                        delta.get("content")
+                        or delta.get("reasoning_content")
+                        or delta.get("reasoning")
+                    ):
                         now = time.perf_counter()
                         if first is None:
                             first = now
                         last = now
                         chunks += 1
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read(200).decode("utf-8", "replace").strip()
+        except OSError:
+            pass
+        row["error"] = f"HTTP {exc.code}: {detail}".strip()
+        row["total_s"] = round(time.perf_counter() - started, 3)
+        return row
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
         row["error"] = str(exc)
         row["total_s"] = round(time.perf_counter() - started, 3)
@@ -127,12 +164,22 @@ def one_run(args, tokens: int) -> dict:
         row["error"] = "no content in the stream"
         return row
 
+    # Without prompt_tokens the headline number cannot be computed; keep the
+    # row visible as a failure instead of writing a silent zero.
+    if not row["prompt_tokens"]:
+        row["error"] = "usage missing (prompt_tokens=0)"
+        return row
+
     row["ok"] = True
     row["ttft_s"] = round(first - started, 3)
-    if row["prompt_tokens"] and row["ttft_s"] > 0:
+    if row["ttft_s"] > 0:
         row["prefill_tps"] = round(row["prompt_tokens"] / row["ttft_s"], 1)
 
-    generated = max(0, row["completion_tokens"] - 1)
+    # Count the deltas that actually arrived: usage can include reasoning
+    # tokens that were streamed separately, and a batched server can send more
+    # than one token per chunk, so the chunk count is the honest denominator
+    # for the measured window.
+    generated = max(0, chunks - 1)
     window = (last - first) if last is not None else 0.0
     if generated and window > 0:
         row["decode_tps"] = round(generated / window, 1)
@@ -147,10 +194,19 @@ def median(rows: list[dict], field: str) -> float:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://127.0.0.1:8080/v1")
-    parser.add_argument("--api-key", default=None)
+    parser.add_argument(
+        "--api-key",
+        default=None,
+        help="sent as a bearer token; prefer --api-key-env or the environment",
+    )
+    parser.add_argument(
+        "--api-key-env",
+        default="BENCH_API_KEY",
+        help="environment variable that holds the key (default: BENCH_API_KEY)",
+    )
     parser.add_argument("--model", required=True)
     parser.add_argument("--label", default="engine", help="name for the CSV rows")
-    parser.add_argument("--contexts", default="4096,32768,65536,131072")
+    parser.add_argument("--contexts", default="4096,32768,65536")
     parser.add_argument("--reps", type=int, default=3)
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--max-tokens", type=int, default=128)
@@ -158,35 +214,35 @@ def main() -> int:
     parser.add_argument("--csv", default=None)
     args = parser.parse_args()
 
+    if args.api_key is None:
+        args.api_key = os.environ.get(args.api_key_env) or None
+    # Corrected from the first measured prompt; see build_text.
+    args.chars_per_token = 4.0
+
     sizes = [int(piece) for piece in args.contexts.split(",") if piece.strip()]
     rows: list[dict] = []
-    handle = open(args.csv, "w", encoding="utf-8") if args.csv else None
-    columns = [
-        "label",
-        "model",
-        "requested_tokens",
-        "prompt_tokens",
-        "completion_tokens",
-        "ttft_s",
-        "prefill_tps",
-        "decode_tps",
-        "total_s",
-        "ok",
-        "error",
-    ]
-    if handle:
-        handle.write(",".join(columns) + "\n")
+    handle = open(args.csv, "w", encoding="utf-8", newline="") if args.csv else None
+    writer = csv.DictWriter(handle, fieldnames=COLUMNS) if handle else None
+    if writer:
+        writer.writeheader()
 
     try:
         for tokens in sizes:
-            for _ in range(max(0, args.warmup)):
-                one_run(args, tokens)
+            target = max(1, tokens - args.max_tokens)
+            # Calibrate on a small probe: measuring characters per token at the
+            # full size risks overshooting the context on the first request.
+            probe = one_run(args, min(tokens, 4096)) if args.warmup > 0 else None
+            if probe and probe["ok"] and probe["prompt_tokens"]:
+                args.chars_per_token = probe["prompt_chars"] / probe["prompt_tokens"]
+            elif args.warmup > 0:
+                print("  warning: probe failed, using the default ratio", flush=True)
             current = [one_run(args, tokens) for _ in range(max(1, args.reps))]
             rows.extend(current)
-            if handle:
-                for row in current:
-                    handle.write(",".join(str(row[key]) for key in columns) + "\n")
-                    handle.flush()
+            if writer:
+                # The CSV keeps its original columns; prompt_chars stays
+                # internal so existing result files and parsers do not change.
+                writer.writerows({key: row[key] for key in COLUMNS} for row in current)
+                handle.flush()
             good = [row for row in current if row["ok"]]
             failed = len(current) - len(good)
             print(

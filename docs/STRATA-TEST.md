@@ -6,7 +6,8 @@ Decide whether Strata earns an opt-in backend in the depot. The test compares
 the two engines on the same GGUF files, the same host and the same prompts, and
 records what actually differs: fitting, prefill, decode, quality and unloading.
 
-Scope: `Inkling-2-Mini` and `Qwen4-35B-A3B`. Everything else stays out.
+Scope: `Inkling-2-Mini` and `Qwen4-35B-A3B`. Everything else stays out. The
+measured outcome is in [STRATA-RESULTS.md](STRATA-RESULTS.md).
 
 ## What is measured
 
@@ -31,7 +32,9 @@ cost of a repeated prompt.
 1. **Same file.** Compare `llama.cpp` and Strata on the same GGUF. A native
    `.strata` pack is a separate, clearly labelled row: it cannot run on
    llama.cpp, so it is not a like-for-like result.
-2. **Same KV cache.** Strata `int8` against llama.cpp `-ctk q8_0 -ctv q8_0`.
+2. **Same KV cache.** Strata `int8` against llama.cpp `-ctk q8_0 -ctv q8_0`
+   where the family offers it. Qwen4 takes `int8`; Inkling takes `fp16`,
+   `fp8`, `k8v8` or `k8v4`, so use `k8v8` there.
 3. **Same context and output.** The same `-c` / `--context` per step and
    `max_tokens: 128` for throughput; 256 for stability.
 4. **Tuned baseline.** llama.cpp gets the smallest `--n-cpu-moe` that fits VRAM
@@ -78,6 +81,10 @@ share and the `streamed` plan, which is the prediction you are testing.
 curl -s http://HOST:9095/inventory | jq '.models[] | {id, size_bytes, strategies}'
 ```
 
+The names above are examples. Take the largest quant that fits the machine and
+use it for both engines; the 2026-12 run used Qwen4 `UD-IQ4_XS` and Inkling
+`UD-IQ2_XXS`.
+
 If a matching GGUF does not exist for one of the models, the comparison is
 impossible for that model: record it as "not comparable" rather than comparing
 a pack with a quantized GGUF.
@@ -88,13 +95,13 @@ Start with all experts on the GPU and raise `--n-cpu-moe` until the context fits
 
 ```bash
 llama-server -m /srv/models/qwen4-35b-a3b/Qwen4-35B-A3B-UD-Q4_K_XL.gguf \
-  -ngl 999 --n-cpu-moe 0 -c 131072 -ctk q8_0 -ctv q8_0 \
+  -ngl 999 --n-cpu-moe 0 -c 131072 -ctk q8_0 -ctv q8_0 -fa on \
   --host 127.0.0.1 --port 8080 --jinja
 ```
 
 ```bash
 llama-server -m /srv/models/inkling-2-mini/Inkling-2-Mini-UD-Q4_K_XL.gguf \
-  -ngl 999 --n-cpu-moe 0 -c 131072 -ctk q8_0 -ctv q8_0 \
+  -ngl 999 --n-cpu-moe 0 -c 131072 -ctk q8_0 -ctv q8_0 -fa on \
   --host 127.0.0.1 --port 8080 --jinja
 ```
 
@@ -115,8 +122,15 @@ Confirm the family selector and the plan before starting anything:
 ```bash
 strata launch --help
 strata launch --plan --family inkling-2-mini --model-path /srv/models/inkling-2-mini
-strata launch --plan --family <qwen4-selector> --model-path /srv/models/qwen4-35b-a3b
+strata launch --plan --family qwen4-35b-a3b --model-path /srv/models/qwen4-35b-a3b
 ```
+
+The family for Qwen4 is `qwen4-35b-a3b`; plain `qwen` is Qwen3.8-Flash-Next and
+does not offer `UD-IQ4_XS`. Pick the KV format the family accepts (`int8` for
+Qwen4, `k8v8` for Inkling), and keep `DRAFTING=off` so speculation does not
+inflate decode. Strata keeps about 1024 tokens of every context for the answer,
+so start it with `--context N+1024` when the row is `N`, and add
+`STRATA_ARENA_PIN_GIB=10` for contexts of 128k and above.
 
 Start it once per context:
 
@@ -139,19 +153,21 @@ Metal, so measure those hosts natively.
 
 ## 4. Throughput
 
-One invocation per engine, three reps, one warmup. `--model` is the served name;
-take it from `GET /v1/models`, because the two engines name the same file
-differently:
+One context per invocation: launch the engine with the same `-c` / `--context`
+as the row you are measuring, then run the client for that one value. A server
+left at 131072 would give 4k numbers that are not comparable with a llama.cpp
+baseline tuned per context. `--model` is the served name; take it from
+`GET /v1/models`, because the two engines name the same file differently:
 
 ```bash
 MODEL=$(curl -s http://127.0.0.1:8080/v1/models | jq -r '.data[0].id')
 
 python3 scripts/bench_endpoint.py --label llamacpp --model "$MODEL" \
-  --contexts 4096,32768,65536,131072 --reps 3 --csv qwen4-llama.csv
+  --contexts 65536 --reps 3 --csv qwen4-llama-64k.csv
 
-python3 scripts/bench_endpoint.py --label strata --model "$MODEL" \
-  --base-url http://127.0.0.1:8080/v1 --api-key "$KEY" \
-  --contexts 4096,32768,65536,131072 --reps 3 --csv qwen4-strata.csv
+BENCH_API_KEY="$KEY" python3 scripts/bench_endpoint.py --label strata \
+  --model "$MODEL" --base-url http://127.0.0.1:8080/v1 \
+  --contexts 65536 --reps 3 --csv qwen4-strata-64k.csv
 ```
 
 Restart the engine between the two runs and re-read `MODEL`: it is the name of
@@ -181,6 +197,10 @@ Same prompts, `temperature: 0`, three runs each. Count passes, not averages.
 | 4 | Code | `Write a Python function kth_prime(k) with three asserts and no imports.` | output runs, asserts pass |
 | 5 | Language | `Answer in Russian: list three uses of a local LLM.` | Russian, no CJK characters |
 
+Give the needle at least 256 output tokens: a thinking model spends a smaller
+budget on `reasoning_content` and returns an empty `content`, which looks like
+a recall failure.
+
 The language test matters for Qwen4: mixed-script output has been reported on
 community hardware. A coding agent that leaves CJK characters in source is a
 quality failure even when the speed is good.
@@ -195,9 +215,13 @@ first start (pack build and tuning included) separately from a warm start.
 for i in $(seq 1 10); do
   curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/v1/chat/completions \
     -H "Content-Type: application/json" \
-    -d '{"model":"MODEL","messages":[{"role":"user","content":"Say OK."}],"max_tokens":8}'
+    -d "$(jq -nc --arg m "$MODEL" \
+      '{model:$m,messages:[{role:"user",content:"Say OK."}],max_tokens:8}')"
 done
 ```
+
+A bare `"MODEL"` inside the JSON is sent literally and every request fails;
+count answers, not just HTTP codes.
 
 Then stop the engine and check that memory comes back:
 

@@ -6,7 +6,8 @@
 движка на одних и тех же GGUF, на одном хосте и на одних промптах и фиксирует
 то, что реально различается: размещение, prefill, декод, качество и выгрузку.
 
-Область: `Inkling-2-Mini` и `Qwen4-35B-A3B`. Всё остальное вне теста.
+Область: `Inkling-2-Mini` и `Qwen4-35B-A3B`. Всё остальное вне теста. Что из
+этого вышло — в [STRATA-RESULTS.ru.md](STRATA-RESULTS.ru.md).
 
 ## Что измеряется
 
@@ -32,7 +33,8 @@
    Нативный пак `.strata` — отдельная, явно подписанная строка: на llama.cpp он
    не запускается, значит это не сопоставимый результат.
 2. **Один и тот же KV-кэш.** Strata `int8` против llama.cpp
-   `-ctk q8_0 -ctv q8_0`.
+   `-ctk q8_0 -ctv q8_0`, где семейство это умеет. Qwen4 принимает `int8`;
+   Inkling принимает `fp16`, `fp8`, `k8v8` или `k8v4`, значит для него `k8v8`.
 3. **Один контекст и вывод.** Одинаковые `-c` / `--context` на шаге и
    `max_tokens: 128` для пропускной способности; 256 для стабильности.
 4. **Настроенный baseline.** llama.cpp получает самый маленький
@@ -81,6 +83,10 @@ lsblk -d -o NAME,MODEL,SIZE
 curl -s http://HOST:9095/inventory | jq '.models[] | {id, size_bytes, strategies}'
 ```
 
+Имена выше — пример. Бери самый крупный квант, который влезает в машину, и
+используй его для обоих движков; в прогоне 2026-12 были Qwen4 `UD-IQ4_XS` и
+Inkling `UD-IQ2_XXS`.
+
 Если для одной из моделей нет подходящего GGUF, сравнение для неё невозможно:
 запиши «не сопоставимо», а не сравнивай пак с квантованным GGUF.
 
@@ -91,13 +97,13 @@ curl -s http://HOST:9095/inventory | jq '.models[] | {id, size_bytes, strategies
 
 ```bash
 llama-server -m /srv/models/qwen4-35b-a3b/Qwen4-35B-A3B-UD-Q4_K_XL.gguf \
-  -ngl 999 --n-cpu-moe 0 -c 131072 -ctk q8_0 -ctv q8_0 \
+  -ngl 999 --n-cpu-moe 0 -c 131072 -ctk q8_0 -ctv q8_0 -fa on \
   --host 127.0.0.1 --port 8080 --jinja
 ```
 
 ```bash
 llama-server -m /srv/models/inkling-2-mini/Inkling-2-Mini-UD-Q4_K_XL.gguf \
-  -ngl 999 --n-cpu-moe 0 -c 131072 -ctk q8_0 -ctv q8_0 \
+  -ngl 999 --n-cpu-moe 0 -c 131072 -ctk q8_0 -ctv q8_0 -fa on \
   --host 127.0.0.1 --port 8080 --jinja
 ```
 
@@ -118,8 +124,15 @@ llama-server -m /srv/models/inkling-2-mini/Inkling-2-Mini-UD-Q4_K_XL.gguf \
 ```bash
 strata launch --help
 strata launch --plan --family inkling-2-mini --model-path /srv/models/inkling-2-mini
-strata launch --plan --family <селектор-qwen4> --model-path /srv/models/qwen4-35b-a3b
+strata launch --plan --family qwen4-35b-a3b --model-path /srv/models/qwen4-35b-a3b
 ```
+
+Семейство Qwen4 — `qwen4-35b-a3b`; просто `qwen` — это Qwen3.8-Flash-Next, и
+`UD-IQ4_XS` там нет. Бери KV-формат, который принимает семейство (`int8` для
+Qwen4, `k8v8` для Inkling), и держи `DRAFTING=off`, чтобы спекуляция не
+завышала decode. Strata оставляет под ответ около 1024 токенов контекста,
+поэтому запускай её с `--context N+1024`, когда строка равна `N`, и добавляй
+`STRATA_ARENA_PIN_GIB=10` для контекстов от 128k.
 
 Запускай по разу на контекст:
 
@@ -142,18 +155,21 @@ NVIDIA, а Docker на macOS не имеет Metal, поэтому эти хос
 
 ## 4. Пропускная способность
 
-Один запуск на движок, три повтора, один прогрев. `--model` — имя из
+Один контекст на запуск: подними движок с тем же `-c` / `--context`, что и
+измеряемая строка, и запусти клиент на одно это значение. Сервер, оставленный
+на 131072, даст на 4k цифры, несопоставимые с baseline llama.cpp, который
+тюнится под каждый контекст. `--model` — обслуженное имя из
 `GET /v1/models`: два движка называют один и тот же файл по-разному.
 
 ```bash
 MODEL=$(curl -s http://127.0.0.1:8080/v1/models | jq -r '.data[0].id')
 
 python3 scripts/bench_endpoint.py --label llamacpp --model "$MODEL" \
-  --contexts 4096,32768,65536,131072 --reps 3 --csv qwen4-llama.csv
+  --contexts 65536 --reps 3 --csv qwen4-llama-64k.csv
 
-python3 scripts/bench_endpoint.py --label strata --model "$MODEL" \
-  --base-url http://127.0.0.1:8080/v1 --api-key "$KEY" \
-  --contexts 4096,32768,65536,131072 --reps 3 --csv qwen4-strata.csv
+BENCH_API_KEY="$KEY" python3 scripts/bench_endpoint.py --label strata \
+  --model "$MODEL" --base-url http://127.0.0.1:8080/v1 \
+  --contexts 65536 --reps 3 --csv qwen4-strata-64k.csv
 ```
 
 Между прогонами перезапусти движок и перечитай `MODEL`: это имя сервера,
@@ -184,6 +200,10 @@ RAM.
 | 4 | Код | `Write a Python function kth_prime(k) with three asserts and no imports.` | вывод запускается, assert'ы проходят |
 | 5 | Язык | `Answer in Russian: list three uses of a local LLM.` | русский, без CJK-символов |
 
+Иголке нужно не меньше 256 токенов вывода: думающая модель потратит меньший
+бюджет на `reasoning_content` и вернёт пустой `content`, и это будет выглядеть
+как провал памяти.
+
 Тест языка важен для Qwen4: на пользовательском железе сообщали о смешении
 алфавитов. Кодинг-агент, оставляющий CJK-символы в коде, — это провал качества,
 даже если скорость хорошая.
@@ -198,9 +218,13 @@ Cold start: при остановленном движке измерь врем
 for i in $(seq 1 10); do
   curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/v1/chat/completions \
     -H "Content-Type: application/json" \
-    -d '{"model":"MODEL","messages":[{"role":"user","content":"Say OK."}],"max_tokens":8}'
+    -d "$(jq -nc --arg m "$MODEL" \
+      '{model:$m,messages:[{role:"user",content:"Say OK."}],max_tokens:8}')"
 done
 ```
+
+Голый `"MODEL"` внутри JSON уходит буквально, и каждый запрос падает; считай
+ответы, а не только HTTP-коды.
 
 Затем останови движок и проверь, что память вернулась:
 
